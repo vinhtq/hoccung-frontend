@@ -4,11 +4,20 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { LevelBar, NextSteps, SkillMap } from "@/components/learn/skill-map";
+import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
 import { api, errorText, type Progress } from "@/lib/api";
 import { useLearner } from "@/lib/use-learner";
 
-// Tiến độ & bản đồ kỹ năng: level counts, what to do next, and the skill map by grade.
+function dueLabel(iso: string) {
+  const days = Math.round((new Date(iso).getTime() - Date.now()) / 86_400_000);
+  if (days <= 0) return "Hôm nay";
+  if (days === 1) return "Mai";
+  return new Date(iso).toLocaleDateString("vi-VN", { weekday: "short", day: "2-digit", month: "2-digit" });
+}
+
+// Tiến độ · Bản đồ kỹ năng (Penpot): numbers at the top, the skill map, and on the right what is due
+// for review (spaced repetition) and what to practise next.
 export default function ProgressPage() {
   const { profile } = useLearner();
   const router = useRouter();
@@ -22,11 +31,21 @@ export default function ProgressPage() {
   if (!profile) return <div className="min-h-dvh" />;
   const practise = (skill: string) => router.push(`/luyen-tap?skill=${encodeURIComponent(skill)}`);
 
+  const attempts = progress?.skills.reduce((n, s) => n + s.attempts, 0) ?? 0;
+  const correct = progress?.skills.reduce((n, s) => n + s.correct, 0) ?? 0;
+  const due = (progress?.skills ?? [])
+    .filter((s) => s.due_at)
+    .sort((a, b) => new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime())
+    .slice(0, 6);
+
   return (
     <div className="flex min-h-dvh flex-col">
       <LearnerHeader profile={profile} />
-      <main className="mx-auto w-full max-w-[1100px] flex-1 px-5 py-8">
-        <h1 className="text-[26px] font-extrabold">Tiến độ môn Toán</h1>
+      <main className="mx-auto w-full max-w-[1200px] flex-1 px-5 py-8">
+        <h1 className="text-[26px] font-extrabold">Tiến độ của mình</h1>
+        <p className="mt-1 text-sm text-sub">
+          Toán · lớp {progress?.grade ?? profile.grade ?? "…"}
+        </p>
         {error && (
           <Notice tone="bad" className="mt-4">
             {error}
@@ -35,19 +54,62 @@ export default function ProgressPage() {
         {!progress && !error && <div className="mt-6 h-48 animate-pulse rounded-[20px] bg-white" />}
         {progress && (
           <>
-            <Card className="mt-5 p-6">
-              <div className="mb-3 text-sm text-sub">
-                {progress.skills.length} kỹ năng từ lớp 1 · bạn đang học lớp {progress.grade}
+            <div className="mt-5 grid gap-3 sm:grid-cols-4">
+              <Stat icon="✓" label="Đúng ngay lần đầu" value={attempts ? `${Math.round((correct / attempts) * 100)}%` : "–"} />
+              <Stat icon="✎" label="Câu đã làm" value={String(attempts)} />
+              <Stat icon="★" label="Kỹ năng đã vững" value={`${progress.levels.strong} / ${progress.skills.length}`} />
+              <Stat icon="↺" label="Đến hạn ôn hôm nay" value={String(due.filter((d) => dueLabel(d.due_at!) === "Hôm nay").length)} />
+            </div>
+
+            <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_360px]">
+              <Card className="p-6">
+                <h2 className="mb-4 font-extrabold">Bản đồ kỹ năng · Toán</h2>
+                <LevelBar levels={progress.levels} />
+                <div className="mt-6">
+                  <SkillMap progress={progress} onPick={practise} />
+                </div>
+              </Card>
+
+              <div className="space-y-5">
+                <Card className="p-5">
+                  <h2 className="font-extrabold">Đến hạn ôn lại</h2>
+                  <p className="text-xs text-sub">Lặp lại ngắt quãng · vài phút mỗi mục</p>
+                  {due.length === 0 && <p className="mt-3 text-sm text-sub">Chưa có kỹ năng nào cần ôn.</p>}
+                  <ul className="mt-3 space-y-2">
+                    {due.map((s) => (
+                      <li key={s.code} className="flex items-center gap-3 rounded-xl bg-bg px-3 py-2.5">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-sm font-semibold">{s.name}</div>
+                          <div className="text-xs text-sub">Toán · {dueLabel(s.due_at!)}</div>
+                        </div>
+                        <Button size="sm" variant="secondary" onClick={() => practise(s.code)}>
+                          Ôn ngay
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+                <Card className="p-5">
+                  <h2 className="mb-3 font-extrabold">Nên luyện tiếp</h2>
+                  <NextSteps steps={progress.next_steps} onPick={practise} stacked />
+                </Card>
               </div>
-              <LevelBar levels={progress.levels} />
-            </Card>
-            <h2 className="mt-8 mb-3 text-xs font-bold tracking-wide text-sub uppercase">Nên luyện tiếp</h2>
-            <NextSteps steps={progress.next_steps} onPick={practise} />
-            <h2 className="mt-8 mb-3 text-xs font-bold tracking-wide text-sub uppercase">Bản đồ kỹ năng</h2>
-            <SkillMap progress={progress} onPick={practise} />
+            </div>
           </>
         )}
       </main>
     </div>
+  );
+}
+
+function Stat({ icon, label, value }: { icon: string; label: string; value: string }) {
+  return (
+    <Card className="flex items-center gap-3 p-4">
+      <span className="grid h-10 w-10 place-items-center rounded-xl bg-violet-50 text-lg text-violet">{icon}</span>
+      <div>
+        <div className="text-xl font-extrabold">{value}</div>
+        <div className="text-xs text-sub">{label}</div>
+      </div>
+    </Card>
   );
 }

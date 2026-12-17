@@ -7,39 +7,64 @@ import { RichText } from "@/components/chat/rich-text";
 import { applyKey, type KeyPress, MathKeyboard } from "@/components/learn/math-keyboard";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
-import { type AttemptResult, api, errorText, type Item, LEVEL_STYLE, REASON_TEXT, type Solution } from "@/lib/api";
+import { type AttemptResult, api, errorText, type Item, type Mastery, REASON_TEXT, type Solution } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 const MAX_TRIES = 3;
 
+const KIND_LABEL: Record<Item["kind"], string> = {
+  number: "Tính",
+  expression: "Biến đổi biểu thức",
+  set: "Giải phương trình",
+  pair: "Giải hệ",
+  inequality: "Bất phương trình",
+  choice: "Chọn đáp án",
+};
+
 type Graded = Extract<AttemptResult, { status: "graded" }>;
+type Shown = { correct: boolean; feedback: string; errorStep: number | null; answer: string; steps: string[] };
 
 /**
- * One question: the prompt, an answer field with the maths keyboard, optional working steps,
- * and the grader's answer. A wrong step is marked in red (grader's error_step, 1-based).
- * Practice shows the answer after 3 wrong tries; homework only once it is solved.
+ * One question, following Penpot "Làm bài · Biểu thức toán" and "Kết quả · Sai ở bước nào":
+ * the answer view (prompt, working steps, answer, maths keyboard) and, after "Nộp", the result
+ * view (the learner's working with the first wrong step marked, the answer when it may be shown,
+ * and how the skill was recorded). Practice shows the answer after 3 wrong tries; homework only
+ * once it is solved.
  */
 export function ExercisePlayer({
   item,
   homeworkId,
+  position,
   onAnswered,
   onNext,
-  nextLabel = "Câu tiếp theo",
+  nextLabel = "Câu tiếp theo →",
 }: {
   item: Item;
   homeworkId?: string;
+  position?: { index: number; total: number };
   onAnswered?: (r: Graded) => void;
   onNext?: () => void;
   nextLabel?: string;
 }) {
   const router = useRouter();
   const initial = item.state;
-  const [answer, setAnswer] = useState(initial?.done ? (initial.last_answer ?? "") : "");
+  const [answer, setAnswer] = useState("");
   const [steps, setSteps] = useState<string[]>([]);
-  const [result, setResult] = useState<Graded | null>(null);
+  const [shown, setShown] = useState<Shown | null>(
+    initial?.tries && initial.last_feedback
+      ? {
+          correct: initial.solved,
+          feedback: initial.last_feedback,
+          errorStep: null,
+          answer: initial.last_answer ?? "",
+          steps: [],
+        }
+      : null,
+  );
+  const [view, setView] = useState<"answer" | "result">(initial?.done ? "result" : "answer");
+  const [mastery, setMastery] = useState<Mastery | null>(null);
   const [tries, setTries] = useState(initial?.tries ?? 0);
   const [done, setDone] = useState(initial?.done ?? false);
-  const [solved, setSolved] = useState(initial?.solved ?? false);
   const [solution, setSolution] = useState<Solution | null>(item.solution ?? null);
   const [notice, setNotice] = useState<{ tone: "warn" | "bad"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,8 +75,8 @@ export function ExercisePlayer({
 
   useEffect(() => {
     started.current = Date.now();
-    fields.current[0]?.focus();
-  }, [item.id]);
+    if (view === "answer") fields.current[0]?.focus();
+  }, [item.id, view]);
 
   const isChoice = item.kind === "choice";
   const values = [answer, ...steps];
@@ -62,9 +87,7 @@ export function ExercisePlayer({
     const i = focused.current;
     const el = fields.current[i];
     const v = values[i] ?? "";
-    const start = el?.selectionStart ?? v.length;
-    const end = el?.selectionEnd ?? v.length;
-    const next = applyKey(v, start, end, k);
+    const next = applyKey(v, el?.selectionStart ?? v.length, el?.selectionEnd ?? v.length, k);
     setValue(i, next.value);
     requestAnimationFrame(() => {
       el?.focus();
@@ -78,10 +101,11 @@ export function ExercisePlayer({
     setNotice(null);
     const elapsed = Date.now() - started.current;
     started.current = Date.now();
+    const sentSteps = steps.map((s) => s.trim()).filter(Boolean);
     try {
       const r = await api.answer(item.id, {
         answer: value.trim(),
-        steps: steps.map((s) => s.trim()).filter(Boolean),
+        steps: sentSteps,
         homework_id: homeworkId ?? null,
         time_ms: Math.min(elapsed, 3_600_000),
       });
@@ -89,11 +113,13 @@ export function ExercisePlayer({
         setNotice({ tone: "warn", text: r.feedback });
         return;
       }
-      setResult(r);
+      const display = isChoice ? (item.choices?.[Number(value)] ?? value) : value.trim();
+      setShown({ correct: r.correct, feedback: r.feedback, errorStep: r.error_step, answer: display, steps: sentSteps });
+      setMastery(r.mastery);
       setTries(r.tries);
       setDone(r.done);
-      setSolved((s) => s || r.correct);
       if (r.solution) setSolution(r.solution);
+      setView("result");
       onAnswered?.(r);
     } catch (e) {
       setNotice({ tone: "bad", text: errorText(e) });
@@ -123,176 +149,349 @@ export function ExercisePlayer({
     }
   }
 
-  const errorStep = result && !result.correct ? result.error_step : null;
-  const triesLeft = MAX_TRIES - tries;
-  const lastFeedback = result?.feedback ?? (initial?.tries ? initial.last_feedback : undefined);
-  const lastCorrect = result ? result.correct : initial?.solved;
+  const chips = (
+    <div className="mb-5 flex flex-wrap items-center gap-2 text-xs font-bold">
+      <span className="rounded-full bg-violet-50 px-3 py-1.5 text-violet">
+        {position ? `Câu ${position.index + 1} · ` : ""}
+        {KIND_LABEL[item.kind]}
+      </span>
+      <span className="rounded-full bg-bg px-3 py-1.5 text-ink">Kỹ năng: {item.skill_name}</span>
+      {item.reason && <span className="rounded-full bg-bg px-3 py-1.5 text-sub">{REASON_TEXT[item.reason]}</span>}
+      {tries > 0 && !done && <span className="text-sub">Lần thử {tries + 1}/{MAX_TRIES}</span>}
+    </div>
+  );
+
+  const actions = (
+    <>
+      <Button variant="secondary" onClick={ask} disabled={busy}>
+        <MessageCircleQuestion className="h-4 w-4" /> Hỏi Học cùng
+      </Button>
+      {!reported && (
+        <Button variant="ghost" size="sm" onClick={report} className="text-sub">
+          <Flag className="h-4 w-4" /> Câu này sai đề
+        </Button>
+      )}
+    </>
+  );
+
+  if (view === "result" && shown) {
+    return (
+      <ResultView
+        item={item}
+        shown={shown}
+        solution={solution}
+        done={done}
+        tries={tries}
+        homework={!!homeworkId}
+        mastery={mastery}
+        reported={reported}
+        notice={notice}
+        actions={actions}
+        onRetry={
+          !done && !shown.correct
+            ? () => {
+                setView("answer");
+                setNotice(null);
+              }
+            : undefined
+        }
+        onNext={onNext}
+        nextLabel={nextLabel}
+      />
+    );
+  }
 
   return (
-    <Card className="p-6 sm:p-8">
-      <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-bold">
-        <span className="rounded-full bg-violet-50 px-3 py-1 text-violet">{item.skill_name}</span>
-        {item.reason && <span className="rounded-full bg-bg px-3 py-1 text-sub">{REASON_TEXT[item.reason]}</span>}
-        <span className="text-sub">Mức {item.difficulty}/3</span>
-      </div>
-
-      <div className="text-[19px] leading-relaxed">
-        <RichText text={item.prompt} />
-      </div>
-
-      {isChoice ? (
-        <div className="mt-6 flex flex-wrap gap-3">
-          {(item.choices ?? []).map((c, i) => (
-            <button
-              key={c}
-              disabled={busy || done}
-              onClick={() => void submit(String(i))}
-              className={cn(
-                "h-14 min-w-20 rounded-2xl border-2 border-line bg-white px-5 text-xl font-bold hover:border-violet disabled:opacity-60",
-                initial?.last_answer === String(i) && "border-violet",
-              )}
-            >
-              {c}
-            </button>
-          ))}
+    <div className="space-y-5">
+      <Card className="p-6 sm:p-8">
+        {chips}
+        <div className="text-[22px] leading-relaxed font-bold">
+          <RichText text={item.prompt} />
         </div>
-      ) : (
-        <form
-          className="mt-6 space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
-        >
-          {item.steps && (
-            <div className="space-y-2">
-              {steps.map((s, i) => (
-                <div key={i}>
-                  <div className="flex items-center gap-2">
-                    <span className={cn("w-14 shrink-0 text-xs font-bold text-sub", errorStep === i + 1 && "text-bad")}>
-                      Bước {i + 1}
-                    </span>
-                    <input
-                      ref={(el) => {
-                        fields.current[i + 1] = el;
-                      }}
-                      value={s}
-                      disabled={done}
-                      onFocus={() => (focused.current = i + 1)}
-                      onChange={(e) => setValue(i + 1, e.target.value)}
-                      placeholder="ví dụ: 2x = 6"
-                      className={cn(
-                        "h-11 flex-1 rounded-xl border border-line bg-white px-3.5 font-mono text-[16px] focus:border-violet focus:outline-none",
-                        errorStep === i + 1 && "border-bad bg-bad-bg",
-                      )}
-                    />
-                    <button
-                      type="button"
-                      disabled={done}
-                      onClick={() => setSteps((x) => x.filter((_, j) => j !== i))}
-                      className="grid h-9 w-9 place-items-center rounded-full text-sub hover:bg-bg"
-                      aria-label={`Bỏ bước ${i + 1}`}
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                  {errorStep === i + 1 && (
-                    <p className="mt-1 ml-16 text-xs font-semibold text-bad">
-                      Chỗ sai đầu tiên ở đây.
-                    </p>
-                  )}
+        {item.answer_format && !isChoice && <p className="mt-4 text-sm text-sub">Gợi ý định dạng: {item.answer_format}</p>}
+
+        {isChoice ? (
+          <div className="mt-6 flex flex-wrap gap-3">
+            {(item.choices ?? []).map((c, i) => (
+              <button
+                key={c}
+                disabled={busy || done}
+                onClick={() => void submit(String(i))}
+                className="h-14 min-w-20 rounded-2xl border-2 border-line bg-white px-5 text-xl font-bold hover:border-violet disabled:opacity-60"
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <form
+            className="mt-6 space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <div className="text-sm font-bold">Bài làm của bạn</div>
+            {item.steps &&
+              steps.map((s, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-bg text-xs font-bold text-sub">
+                    {i + 1}
+                  </span>
+                  <input
+                    ref={(el) => {
+                      fields.current[i + 1] = el;
+                    }}
+                    value={s}
+                    onFocus={() => (focused.current = i + 1)}
+                    onChange={(e) => setValue(i + 1, e.target.value)}
+                    placeholder="Một bước biến đổi, ví dụ: 2x = 6"
+                    className="h-12 flex-1 rounded-xl border border-line bg-white px-4 text-[17px] focus:border-violet focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setSteps((x) => x.filter((_, j) => j !== i))}
+                    className="grid h-9 w-9 place-items-center rounded-full text-sub hover:bg-bg"
+                    aria-label={`Bỏ bước ${i + 1}`}
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
               ))}
-              {!done && steps.length < 20 && (
-                <button
-                  type="button"
-                  onClick={() => setSteps((x) => [...x, ""])}
-                  className="inline-flex items-center gap-1 text-sm font-semibold text-violet"
-                >
-                  <Plus className="h-4 w-4" /> Thêm một bước biến đổi
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="flex items-center gap-2">
-            <span className="w-14 shrink-0 text-xs font-bold text-sub">Đáp án</span>
+            {item.steps && steps.length < 20 && (
+              <button
+                type="button"
+                onClick={() => setSteps((x) => [...x, ""])}
+                className="inline-flex items-center gap-1 text-sm font-semibold text-violet"
+              >
+                <Plus className="h-4 w-4" /> Thêm một bước biến đổi
+              </button>
+            )}
             <input
               ref={(el) => {
                 fields.current[0] = el;
               }}
               value={answer}
-              disabled={done}
               onFocus={() => (focused.current = 0)}
               onChange={(e) => setAnswer(e.target.value)}
-              inputMode="text"
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
               maxLength={500}
-              placeholder={done ? "" : "Viết đáp án…"}
-              className="h-12 flex-1 rounded-xl border border-line bg-white px-3.5 font-mono text-[17px] focus:border-violet focus:ring-2 focus:ring-violet/20 focus:outline-none"
+              placeholder="Đáp án…"
+              aria-label="Đáp án"
+              className="h-[72px] w-full rounded-2xl border-2 border-violet bg-white px-6 text-[26px] font-bold focus:ring-4 focus:ring-violet/15 focus:outline-none"
             />
-            {!done && (
-              <Button type="submit" disabled={busy || !answer.trim()}>
-                {busy ? "Đang chấm…" : "Kiểm tra"}
-              </Button>
-            )}
-          </div>
-          {item.answer_format && !done && <p className="ml-16 text-xs text-sub">{item.answer_format}</p>}
-          {!done && <MathKeyboard onKey={onKey} disabled={busy} />}
-        </form>
-      )}
-
-      <div className="mt-5 space-y-3">
-        {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
-        {lastFeedback && !reported && (
-          <Notice tone={lastCorrect ? "ok" : "bad"}>
-            {lastCorrect ? "✓ " : ""}
-            {lastFeedback}
-            {!lastCorrect && !done && triesLeft > 0 && (
-              <span className="mt-1 block font-normal">
-                {homeworkId ? `Còn ${triesLeft} lần thử.` : `Thử lại nhé, còn ${triesLeft} lần trước khi xem đáp án.`}
-              </span>
-            )}
+          </form>
+        )}
+        {notice && (
+          <Notice tone={notice.tone} className="mt-4">
+            {notice.text}
           </Notice>
         )}
-        {done && !solved && !solution && !reported && (
-          <Notice tone="warn">Câu này đã hết lượt thử. Hỏi gia sư để hiểu cách làm nhé.</Notice>
-        )}
-        {reported && <Notice tone="warn">Cảm ơn bạn! Câu này được ẩn để người lớn kiểm tra lại.</Notice>}
-        {solution?.tex && (
-          <div className="rounded-xl border border-line bg-bg px-4 py-3">
-            <div className="text-xs font-bold text-sub uppercase">Đáp án</div>
-            <RichText text={`$${solution.tex}$`} />
-          </div>
-        )}
-        {result && (
-          <p className="text-xs text-sub">
-            Kỹ năng «{item.skill_name}»:{" "}
-            <span className="font-bold" style={{ color: LEVEL_STYLE[result.mastery.level].color }}>
-              {result.mastery.level_name}
-            </span>
-          </p>
-        )}
-      </div>
+      </Card>
 
-      <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-line pt-5">
-        <Button variant="secondary" size="sm" onClick={ask} disabled={busy}>
-          <MessageCircleQuestion className="h-4 w-4" /> Hỏi gia sư
-        </Button>
-        {!reported && (
-          <Button variant="ghost" size="sm" onClick={report} className="text-sub">
-            <Flag className="h-4 w-4" /> Câu này sai đề
-          </Button>
-        )}
+      {!isChoice && <MathKeyboard onKey={onKey} disabled={busy} />}
+
+      <div className="flex flex-wrap items-center gap-3">
+        {actions}
         <div className="flex-1" />
         {onNext && (
-          <Button onClick={onNext} variant={done ? "primary" : "secondary"}>
-            {done ? nextLabel : "Bỏ qua"}
+          <Button variant="secondary" onClick={onNext}>
+            Bỏ qua
+          </Button>
+        )}
+        {!isChoice && (
+          <Button onClick={() => void submit()} disabled={busy || !answer.trim()}>
+            {busy ? "Đang chấm…" : "Nộp câu trả lời"}
           </Button>
         )}
       </div>
-    </Card>
+      {homeworkId && (
+        <p className="text-sm text-sub">Ở chế độ bài tập, Học cùng gợi ý từng bước chứ không đưa sẵn đáp án.</p>
+      )}
+    </div>
+  );
+}
+
+function daysUntil(iso: string | null) {
+  if (!iso) return null;
+  return Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 86_400_000));
+}
+
+function ResultView({
+  item,
+  shown,
+  solution,
+  done,
+  tries,
+  homework,
+  mastery,
+  reported,
+  notice,
+  actions,
+  onRetry,
+  onNext,
+  nextLabel,
+}: {
+  item: Item;
+  shown: Shown;
+  solution: Solution | null;
+  done: boolean;
+  tries: number;
+  homework: boolean;
+  mastery: Mastery | null;
+  reported: boolean;
+  notice: { tone: "warn" | "bad"; text: string } | null;
+  actions: React.ReactNode;
+  onRetry?: () => void;
+  onNext?: () => void;
+  nextLabel: string;
+}) {
+  const wrongAt = shown.correct ? null : shown.errorStep;
+  const headline = shown.correct
+    ? "Chính xác!"
+    : wrongAt
+      ? `Gần đúng rồi! Sai ở bước ${wrongAt}`
+      : done
+        ? "Chưa đúng, và đã hết lượt thử"
+        : "Chưa đúng rồi";
+  const due = daysUntil(mastery?.due_at ?? null);
+
+  return (
+    <div className="space-y-5">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-4 rounded-[20px] border px-6 py-5",
+          shown.correct ? "border-ok/30 bg-ok-bg" : "border-bad/20 bg-bad-bg/60",
+        )}
+      >
+        <span
+          className={cn(
+            "grid h-12 w-12 shrink-0 place-items-center rounded-full text-xl font-extrabold",
+            shown.correct ? "bg-ok/15 text-ok" : "bg-bad-bg text-bad",
+          )}
+        >
+          {shown.correct ? "✓" : "!"}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className={cn("text-lg font-extrabold", shown.correct ? "text-ok" : "text-bad")}>{headline}</div>
+          <div className="text-sm text-ink">{shown.feedback}</div>
+        </div>
+        <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ok">Đã kiểm tra bằng SymPy ✓</span>
+      </div>
+
+      <div className="grid gap-5 md:grid-cols-2">
+        <Card className="p-5">
+          <div className="mb-3 font-bold">Bài làm của bạn</div>
+          <Row n={1} label="Đề bài">
+            <RichText text={item.prompt} />
+          </Row>
+          {shown.steps.map((s, i) => {
+            const n = i + 1;
+            const state = wrongAt === n ? "bad" : wrongAt && n > wrongAt ? "after" : "plain";
+            return (
+              <Row
+                key={i}
+                n={n + 1}
+                tone={state === "bad" ? "bad" : undefined}
+                label={state === "bad" ? "Bước này không tương đương với bước trước" : state === "after" ? `Kéo theo từ bước ${wrongAt}` : undefined}
+              >
+                <span className="font-mono">{s}</span>
+              </Row>
+            );
+          })}
+          <Row n={shown.steps.length + 2} tone={shown.correct ? "ok" : "bad"} label={shown.correct ? "Kết quả" : "Kết quả (chưa đúng)"}>
+            <span className="font-mono">{shown.answer}</span>
+          </Row>
+        </Card>
+
+        <Card className="p-5">
+          <div className="mb-3 font-bold">Đáp án đúng</div>
+          {solution?.tex ? (
+            <Row n={1} tone="ok" label="Đã kiểm tra bằng SymPy">
+              <RichText text={`$${solution.tex}$`} />
+            </Row>
+          ) : (
+            <p className="rounded-xl bg-bg px-4 py-4 text-sm text-sub">
+              {homework
+                ? "Đáp án hiện khi bạn làm đúng. Bấm «Hỏi Học cùng» để được gợi ý từng bước."
+                : `Đáp án hiện sau ${MAX_TRIES} lần thử (còn ${Math.max(0, MAX_TRIES - tries)}). Thử lại, hoặc hỏi Học cùng để được gợi ý.`}
+            </p>
+          )}
+        </Card>
+      </div>
+
+      {!shown.correct && (
+        <div className="flex items-start gap-3 rounded-[20px] border border-violet/20 bg-violet-50 px-5 py-4">
+          <img src="/brand/hoccung-mark-color.svg" alt="" className="h-9 w-9 shrink-0" />
+          <div className="text-sm">
+            <div className="font-bold">Học cùng</div>
+            <p className="text-ink">
+              Chưa hiểu vì sao sai? Bấm «Hỏi Học cùng»: mình đã xem đề và bài làm của bạn, và sẽ gợi ý từng bước chứ
+              không làm hộ.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
+      {reported && <Notice tone="warn">Cảm ơn bạn! Câu này được ẩn để người lớn kiểm tra lại.</Notice>}
+
+      <div className="flex flex-wrap items-center gap-3">
+        {actions}
+        <div className="flex-1" />
+        {onRetry && (
+          <Button variant="secondary" onClick={onRetry}>
+            Thử lại
+          </Button>
+        )}
+        {onNext && (
+          <Button onClick={onNext} variant={onRetry ? "secondary" : "primary"}>
+            {nextLabel}
+          </Button>
+        )}
+      </div>
+      {mastery && (
+        <p className="text-sm text-sub">
+          Kỹ năng “{item.skill_name}” ghi nhận: {mastery.correct}/{mastery.attempts} lần đúng ngay lần đầu · {mastery.level_name}
+          {due !== null && ` · ôn lại ${due === 0 ? "hôm nay" : `sau ${due} ngày`}`}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Row({
+  n,
+  label,
+  tone,
+  children,
+}: {
+  n: number;
+  label?: string;
+  tone?: "ok" | "bad";
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "mb-2 flex items-start gap-3 rounded-xl border px-3 py-2.5",
+        tone === "bad" ? "border-bad/40 bg-bad-bg/60" : tone === "ok" ? "border-ok/40 bg-ok-bg" : "border-transparent bg-bg",
+      )}
+    >
+      <span
+        className={cn(
+          "grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold",
+          tone === "bad" ? "bg-bad text-white" : tone === "ok" ? "bg-ok text-white" : "bg-white text-sub",
+        )}
+      >
+        {n}
+      </span>
+      <div className="min-w-0 flex-1 text-[15px]">
+        {children}
+        {label && <div className={cn("text-xs", tone === "bad" ? "font-semibold text-bad" : "text-sub")}>{label}</div>}
+      </div>
+    </div>
   );
 }

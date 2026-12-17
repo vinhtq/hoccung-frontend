@@ -53,7 +53,15 @@ export type ChatMessage = {
 export type Level = "new" | "weak" | "learning" | "strong";
 export type PickReason = "weak" | "current" | "review";
 
-export type Mastery = { skill: string; p_known: number | null; level: Level; level_name: string };
+export type Mastery = {
+  skill: string;
+  p_known: number | null;
+  level: Level;
+  level_name: string;
+  attempts: number;
+  correct: number;
+  due_at: string | null;
+};
 
 export type ItemState = {
   tries: number;
@@ -114,8 +122,7 @@ export type HomeworkDetail = HomeworkSummary & { items: Item[] };
 
 export type SkillInfo = { code: string; subject: Subject; grade: number; name: string; prereqs: string[] };
 
-export type SkillProgress = SkillInfo &
-  Mastery & { attempts: number; correct: number; due_at: string | null };
+export type SkillProgress = SkillInfo & Mastery;
 
 export type Progress = {
   subject: Subject;

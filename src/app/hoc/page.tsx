@@ -46,7 +46,7 @@ export default function LearnPage() {
     if (profile) void loadSide().catch((e) => setError(errorText(e)));
   }, [profile, loadSide]);
 
-  // "Hỏi gia sư" from a practice or homework question opens its chat here: /hoc?c=<id>
+  // "Hỏi Học cùng" from a practice or homework question opens its chat here: /hoc?c=<id>
   useEffect(() => {
     if (!profile) return;
     const id = new URLSearchParams(window.location.search).get("c");

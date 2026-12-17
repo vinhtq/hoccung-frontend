@@ -1,12 +1,10 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { X } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ExercisePlayer } from "@/components/learn/exercise-player";
-import { HomeworkStatus } from "@/components/learn/homework-status";
-import { LearnerHeader } from "@/components/learn/learner-header";
 import { Notice } from "@/components/ui/card";
 import { api, errorText, type HomeworkDetail, type ItemState } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -14,13 +12,36 @@ import { useLearner } from "@/lib/use-learner";
 
 const EMPTY: ItemState = { tries: 0, solved: false, done: false, reveal: false };
 
-// Bài tập · chi tiết: the question list on the left (state per question), the player on the right.
+function dueText(iso: string) {
+  const due = new Date(iso);
+  const days = Math.round((due.getTime() - Date.now()) / 86_400_000);
+  const time = due.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  if (days < 0) return `Quá hạn ${-days} ngày`;
+  if (days === 0) return `Hạn hôm nay ${time}`;
+  if (days === 1) return `Hạn mai ${time}`;
+  return `Hạn ${due.toLocaleDateString("vi-VN")}`;
+}
+
+function useClock() {
+  const [start] = useState(() => Date.now());
+  const [now, setNow] = useState(start);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const s = Math.floor((now - start) / 1000);
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// Bài tập · làm bài (Penpot "Làm bài · Biểu thức toán"): a focused page with no app menu — ✕ back to
+// the list, the set's title and due time, one segment per question, "Câu x / n" and a timer.
 export default function HomeworkPage() {
   const { id } = useParams<{ id: string }>();
   const { profile } = useLearner();
   const [hw, setHw] = useState<HomeworkDetail | null>(null);
   const [current, setCurrent] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const clock = useClock();
 
   useEffect(() => {
     if (!profile) return;
@@ -43,7 +64,7 @@ export default function HomeworkPage() {
       const j = (current + k) % n;
       if (!hw.items[j].state?.done) return setCurrent(j);
     }
-    setCurrent((c) => Math.min(n - 1, c + 1));
+    setCurrent((c) => (c + 1) % n);
   }
 
   const item = hw?.items[current];
@@ -51,108 +72,91 @@ export default function HomeworkPage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <LearnerHeader profile={profile} />
-      <main className="mx-auto w-full max-w-[1200px] flex-1 px-5 py-6">
-        <Link href="/bai-tap" className="inline-flex items-center gap-1 text-sm font-semibold text-violet">
-          <ArrowLeft className="h-4 w-4" /> Bài tập
+      <header className="flex h-[72px] shrink-0 items-center gap-4 border-b border-line bg-white px-5 sm:px-8">
+        <Link href="/bai-tap" aria-label="Về danh sách bài tập" className="grid h-10 w-10 place-items-center rounded-full hover:bg-bg">
+          <X className="h-6 w-6" />
         </Link>
-        {error && (
-          <Notice tone="bad" className="mt-4">
-            {error}
+        <div className="min-w-0 flex-1 md:flex-none md:basis-[320px]">
+          <div className="truncate font-extrabold">{hw?.title ?? "Bài tập"}</div>
+          {hw && (
+            <div className="truncate text-xs text-sub">
+              {dueText(hw.due_at)} · Giao bởi {hw.created_by === "parent" ? "phụ huynh" : "Học cùng"}
+            </div>
+          )}
+        </div>
+        {hw && (
+          <div className="hidden flex-1 items-center justify-center gap-4 md:flex">
+            <div className="flex gap-1.5">
+              {hw.items.map((it, i) => {
+                const s = it.state ?? EMPTY;
+                return (
+                  <button
+                    key={it.id}
+                    onClick={() => setCurrent(i)}
+                    aria-label={`Câu ${i + 1}`}
+                    className={cn(
+                      "h-2 w-11 rounded-full",
+                      s.solved
+                        ? "bg-ok"
+                        : s.done
+                          ? "bg-bad"
+                          : i === current
+                            ? "bg-violet"
+                            : s.tries > 0
+                              ? "bg-[#f59e0b]"
+                              : "bg-line",
+                    )}
+                  />
+                );
+              })}
+            </div>
+            <span className="text-sm font-bold">
+              Câu {current + 1} / {hw.items.length}
+            </span>
+          </div>
+        )}
+        <span className="text-sm font-bold text-sub tabular-nums">⏱ {clock}</span>
+      </header>
+
+      <main className="mx-auto w-full max-w-[1000px] flex-1 px-5 py-8">
+        {error && <Notice tone="bad">{error}</Notice>}
+        {hw && allDone && (
+          <Notice tone="ok" className="mb-5">
+            Bạn đã làm xong bài này: đúng {hw.solved}/{hw.total} câu. Câu nào chưa hiểu, bấm «Hỏi Học cùng» nhé.
           </Notice>
         )}
-        {hw && (
-          <>
-            <div className="mt-2 mb-5 flex flex-wrap items-center gap-3">
-              <h1 className="text-[24px] font-extrabold">{hw.title}</h1>
-              <HomeworkStatus status={hw.status} />
-              <span className="text-sm text-sub">
-                {hw.done}/{hw.total} câu · đúng {hw.solved} · hạn {new Date(hw.due_at).toLocaleDateString("vi-VN")}
-              </span>
-            </div>
-            {allDone && (
-              <Notice tone="ok" className="mb-5">
-                Bạn đã làm xong bài này: đúng {hw.solved}/{hw.total} câu. Câu nào chưa hiểu, bấm «Hỏi gia sư» nhé.
-              </Notice>
-            )}
-            <div className="flex flex-col gap-5 md:flex-row">
-              <aside className="md:w-[220px] md:shrink-0">
-                <div className="grid grid-cols-6 gap-2 md:grid-cols-4">
-                  {hw.items.map((it, i) => {
-                    const s = it.state ?? EMPTY;
-                    return (
-                      <button
-                        key={it.id}
-                        onClick={() => setCurrent(i)}
-                        title={it.skill_name}
-                        className={cn(
-                          "h-11 rounded-xl border-2 text-sm font-bold",
-                          s.solved
-                            ? "border-ok-bg bg-ok-bg text-ok"
-                            : s.done
-                              ? "border-bad-bg bg-bad-bg text-bad"
-                              : s.tries > 0
-                                ? "border-warn-bg bg-warn-bg text-warn"
-                                : "border-line bg-white text-sub",
-                          i === current && "border-violet",
-                        )}
-                      >
-                        {i + 1}
-                      </button>
-                    );
-                  })}
-                </div>
-                <ul className="mt-4 hidden space-y-1 text-xs text-sub md:block">
-                  <li>
-                    <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-ok" />
-                    Đúng
-                  </li>
-                  <li>
-                    <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-warn" />
-                    Đang thử lại
-                  </li>
-                  <li>
-                    <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-bad" />
-                    Hết lượt thử
-                  </li>
-                </ul>
-              </aside>
-              <div className="min-w-0 flex-1">
-                {item && (
-                  <ExercisePlayer
-                    key={item.id}
-                    item={item}
-                    homeworkId={hw.id}
-                    nextLabel={allDone ? "Xem câu tiếp" : "Câu tiếp theo"}
-                    onNext={goNext}
-                    onAnswered={(r) =>
-                      setHw((h) => {
-                        if (!h) return h;
-                        const items = h.items.map((it) =>
-                          it.id === item.id
-                            ? {
-                                ...it,
-                                solution: r.solution ?? it.solution,
-                                state: {
-                                  ...(it.state ?? EMPTY),
-                                  tries: r.tries,
-                                  done: r.done,
-                                  solved: (it.state?.solved ?? false) || r.correct,
-                                  last_feedback: r.feedback,
-                                },
-                              }
-                            : it,
-                        );
-                        const done = items.filter((i) => i.state?.done).length;
-                        const solved = items.filter((i) => i.state?.solved).length;
-                        return { ...h, items, done, solved, status: done === h.total ? "done" : h.status };
-                      })
-                    }
-                  />
-                )}
-              </div>
-            </div>
-          </>
+        {hw && item && (
+          <ExercisePlayer
+            key={item.id}
+            item={item}
+            homeworkId={hw.id}
+            position={{ index: current, total: hw.items.length }}
+            nextLabel={current + 1 < hw.items.length || !allDone ? "Câu tiếp theo →" : "Xem lại câu 1"}
+            onNext={goNext}
+            onAnswered={(r) =>
+              setHw((h) => {
+                if (!h) return h;
+                const items = h.items.map((it) =>
+                  it.id === item.id
+                    ? {
+                        ...it,
+                        solution: r.solution ?? it.solution,
+                        state: {
+                          ...(it.state ?? EMPTY),
+                          tries: r.tries,
+                          done: r.done,
+                          solved: (it.state?.solved ?? false) || r.correct,
+                          last_feedback: r.feedback,
+                        },
+                      }
+                    : it,
+                );
+                const done = items.filter((i) => i.state?.done).length;
+                const solved = items.filter((i) => i.state?.solved).length;
+                return { ...h, items, done, solved, status: done === h.total ? "done" : h.status };
+              })
+            }
+          />
         )}
       </main>
     </div>

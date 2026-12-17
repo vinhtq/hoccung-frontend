@@ -45,7 +45,7 @@ export default function LoginPage() {
             <li>✓ Toán, Lý, Hoá, Tiếng Anh, Ngữ văn, Lập trình</li>
           </ul>
         </div>
-        <p className="text-sm font-semibold text-white/80">Học thử 7 ngày miễn phí · không cần thẻ</p>
+        <p className="text-sm font-semibold text-white/80">Dùng thử 7 ngày miễn phí · không cần thẻ</p>
       </section>
 
       <section className="flex items-center justify-center p-6">
@@ -121,8 +121,8 @@ export default function LoginPage() {
               </p>
               <hr className="my-6 border-line" />
               <p className="text-xs leading-relaxed text-sub">
-                Khi tiếp tục, bạn đồng ý với Điều khoản sử dụng và Chính sách quyền riêng tư. Học cùng là một trợ lý AI
-                tự học, không phải lớp học thêm.
+                Khi tiếp tục, bạn đồng ý với Điều khoản sử dụng và Chính sách quyền riêng tư. Học cùng là trang web
+                luyện học: con tự luyện tập với sự hỗ trợ của AI.
               </p>
             </Card>
           )}

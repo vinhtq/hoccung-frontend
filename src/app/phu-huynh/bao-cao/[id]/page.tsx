@@ -73,12 +73,52 @@ export default function ChildReportPage() {
 
         {report && (
           <>
-            <div className="mt-6 grid gap-3 sm:grid-cols-4">
-              <Stat label="Câu đã làm" value={String(report.questions)} hint={`${report.answers} lần trả lời`} />
-              <Stat label="Đúng ngay lần đầu" value={pct(report.accuracy)} />
-              <Stat label="Thời gian luyện" value={`${report.time_minutes} phút`} />
-              <Stat label="Lượt hỏi AI" value={String(report.ai_turns)} />
-            </div>
+            <Card className="mt-6 bg-violet-50 p-6">
+              <div className="text-xs font-bold tracking-wide text-violet">TÓM TẮT CHO BỐ MẸ</div>
+              <p className="mt-2 text-[22px] font-extrabold leading-snug">
+                {days === 7 ? "Tuần này" : `${days} ngày qua`}, {child?.display_name ?? report.profile.display_name} luyện tập{" "}
+                {duration(report.time_minutes)}
+                {report.questions > 0 && (
+                  <>
+                    , làm {report.questions} câu, đúng ngay lần đầu {pct(report.accuracy)}
+                  </>
+                )}
+                .
+              </p>
+              <p className="mt-1 text-sm text-sub">
+                {report.strengths.length} kỹ năng đã vững · {report.weak.length} kỹ năng cần luyện thêm · hỏi Học cùng{" "}
+                {report.ai_turns} lượt
+              </p>
+            </Card>
+
+            <Card className="mt-5 overflow-x-auto p-0">
+              <div className="px-6 pt-5 text-xs font-bold tracking-wide text-sub">THEO MÔN</div>
+              <table className="mt-2 w-full text-sm">
+                <thead className="text-left text-xs text-sub">
+                  <tr>
+                    <th className="px-6 py-2 font-semibold">Môn</th>
+                    <th className="px-3 py-2 font-semibold">Thời gian</th>
+                    <th className="px-3 py-2 font-semibold">Câu đã làm</th>
+                    <th className="px-3 py-2 font-semibold">Đúng ngay lần đầu</th>
+                    <th className="px-6 py-2 font-semibold">Kỹ năng đã luyện</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr className="border-t border-line">
+                    <td className="px-6 py-3 font-bold">Toán</td>
+                    <td className="px-3 py-3">{duration(report.time_minutes)}</td>
+                    <td className="px-3 py-3">
+                      {report.questions} <span className="text-sub">({report.answers} lần trả lời)</span>
+                    </td>
+                    <td className="px-3 py-3 font-semibold">{pct(report.accuracy)}</td>
+                    <td className="px-6 py-3 text-sub">
+                      {report.skills_practiced.slice(0, 3).map((s) => s.name).join(", ") || "–"}
+                      {report.skills_practiced.length > 3 && ` +${report.skills_practiced.length - 3}`}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </Card>
 
             {!report.ready && (
               <Notice tone="info" className="mt-5">
@@ -90,7 +130,7 @@ export default function ChildReportPage() {
             {report.ready && (
               <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.4fr]">
                 <Card className="p-6">
-                  <h2 className="font-extrabold">Điểm mạnh</h2>
+                  <h2 className="font-extrabold">Con đã làm được</h2>
                   {report.strengths.length === 0 && <p className="mt-2 text-sm text-sub">Chưa có kỹ năng nào vững hẳn.</p>}
                   <ul className="mt-3 space-y-2">
                     {report.strengths.map((s) => (
@@ -103,7 +143,18 @@ export default function ChildReportPage() {
                       </li>
                     ))}
                   </ul>
-                  <h2 className="mt-6 font-extrabold">Nên làm tiếp</h2>
+                  <h2 className="mt-6 font-extrabold">Bố mẹ có thể giúp</h2>
+                  <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm">
+                    {report.weak.slice(0, 2).map((w) => (
+                      <li key={w.skill}>
+                        Hỏi con giải thích lại một câu «{w.name}» bằng lời của con
+                        {w.root_cause && <> (nên ôn lại «{w.root_cause.name}» trước)</>}.
+                      </li>
+                    ))}
+                    <li>Khen con vì đã luyện đều, không chỉ vì điểm đúng.</li>
+                    <li>Giao một bài ngắn 5–10 câu thay vì một bài dài.</li>
+                  </ul>
+                  <h2 className="mt-6 font-extrabold">Nên luyện tiếp</h2>
                   <div className="mt-3">
                     <NextSteps steps={report.next_steps} onPick={setFocus} stacked />
                   </div>
@@ -171,6 +222,9 @@ export default function ChildReportPage() {
                 </div>
               </Card>
             )}
+            <p className="mt-6 text-center text-xs text-sub">
+              Báo cáo dựa trên các câu con tự luyện tập trên Học cùng; đây không phải đánh giá của nhà trường.
+            </p>
           </>
         )}
       </main>
@@ -178,14 +232,11 @@ export default function ChildReportPage() {
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <Card className="p-5">
-      <div className="text-xs font-semibold text-sub">{label}</div>
-      <div className="mt-1 text-2xl font-extrabold">{value}</div>
-      {hint && <div className="text-xs text-sub">{hint}</div>}
-    </Card>
-  );
+function duration(minutes: number) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m} phút`;
+  return m ? `${h} giờ ${m} phút` : `${h} giờ`;
 }
 
 function AssignHomework({

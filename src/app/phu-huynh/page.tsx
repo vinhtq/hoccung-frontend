@@ -45,8 +45,8 @@ export default function ParentHome() {
         {trialDays !== null && (
           <Notice tone={trialDays <= 2 ? "warn" : "info"} className="mb-6">
             {trialDays > 0
-              ? `Học thử miễn phí: còn ${trialDays} ngày. Không tự động trừ tiền khi hết hạn.`
-              : "Học thử đã kết thúc. Chọn gói để các con học tiếp."}
+              ? `Dùng thử miễn phí: còn ${trialDays} ngày. Không tự động trừ tiền khi hết hạn.`
+              : "Dùng thử đã kết thúc. Chọn gói để các con luyện tập tiếp."}
           </Notice>
         )}
 

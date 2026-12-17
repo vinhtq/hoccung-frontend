@@ -3,45 +3,82 @@
 import { Delete } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-type Key = { label: string; insert?: string; wide?: boolean; action?: "back" | "left" | "right" };
+type Key = { label: string; insert?: string; action?: "back" | "left" | "right"; wide?: boolean };
 
-// Symbols the tablet keyboard makes hard to reach. Every one is read by the grader's normalize()
-// (−, ×, ÷, √, π, ≤, ≥, ≠ and the decimal comma), so what the learner sees is what they send.
-const ROWS: Key[][] = [
-  [{ label: "x" }, { label: "y" }, { label: "(" }, { label: ")" }, { label: "^" }, { label: "²", insert: "^2" }, { label: "√", insert: "√(" }, { label: "π" }],
-  [{ label: "+" }, { label: "−" }, { label: "×" }, { label: ":" }, { label: "/" }, { label: "=" }, { label: "," }, { label: ";" }],
-  [{ label: "<" }, { label: ">" }, { label: "≤" }, { label: "≥" }, { label: "≠" }, { label: "|x|", insert: "||" }, { label: "←", action: "left" }, { label: "→", action: "right" }],
-  [{ label: "vô nghiệm", insert: "vô nghiệm", wide: true }, { label: "hoặc", insert: " hoặc ", wide: true }, { label: "xóa", action: "back", wide: true }],
+// Penpot "Làm bài · Biểu thức toán": a number pad on the left, maths symbols on the right.
+// Every symbol is read by the grader's normalize() (−, ×, ÷, √, π, ≤, ≥, ≠, the decimal comma).
+const NUMBERS: Key[][] = [
+  [{ label: "7" }, { label: "8" }, { label: "9" }, { label: "÷" }],
+  [{ label: "4" }, { label: "5" }, { label: "6" }, { label: "×" }],
+  [{ label: "1" }, { label: "2" }, { label: "3" }, { label: "−" }],
+  [{ label: "0" }, { label: "," }, { label: "=" }, { label: "+" }],
+];
+const SYMBOLS: Key[][] = [
+  [{ label: "(" }, { label: ")" }, { label: "x" }, { label: "y" }],
+  [{ label: "x²", insert: "^2" }, { label: "xⁿ", insert: "^" }, { label: "√", insert: "√(" }, { label: "|x|", insert: "||" }],
+  [{ label: "<" }, { label: ">" }, { label: "≤" }, { label: "≥" }],
+  [{ label: "π" }, { label: "xóa", action: "back" }, { label: "←", action: "left" }, { label: "→", action: "right" }],
+];
+const EXTRA: Key[] = [
+  { label: ";" },
+  { label: ":" },
+  { label: "/" },
+  { label: "≠" },
+  { label: "vô nghiệm", insert: "vô nghiệm", wide: true },
+  { label: "hoặc", insert: " hoặc ", wide: true },
 ];
 
 export type KeyPress = { insert: string } | { action: "back" | "left" | "right" };
 
+function KeyButton({ k, onKey, disabled, tone }: { k: Key; onKey: (k: KeyPress) => void; disabled?: boolean; tone: "light" | "soft" }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      // keep focus (and the caret) in the answer field
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => onKey(k.action ? { action: k.action } : { insert: k.insert ?? k.label })}
+      className={cn(
+        "h-12 min-w-0 flex-1 rounded-xl text-[18px] font-semibold text-ink shadow-[0_1px_0_rgba(20,18,31,0.06)] active:brightness-95 disabled:opacity-50",
+        tone === "light" ? "bg-white" : "bg-[#e9e7f2]",
+        k.wide && "flex-[2] text-sm",
+        k.action === "back" && "text-bad",
+      )}
+    >
+      {k.action === "back" ? <Delete className="mx-auto h-5 w-5" aria-label="Xóa" /> : k.label}
+    </button>
+  );
+}
+
 /** On-screen maths keys for tablets; the player decides which field they type into. */
 export function MathKeyboard({ onKey, disabled }: { onKey: (k: KeyPress) => void; disabled?: boolean }) {
   return (
-    <div className="grid gap-1.5 rounded-2xl border border-line bg-bg p-2" aria-label="Bàn phím toán">
-      {ROWS.map((row, i) => (
-        <div key={i} className="flex gap-1.5">
-          {row.map((k) => (
-            <button
-              key={k.label}
-              type="button"
-              disabled={disabled}
-              // keep focus (and the caret) in the answer field
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => onKey(k.action ? { action: k.action } : { insert: k.insert ?? k.label })}
-              className={cn(
-                "h-11 min-w-0 flex-1 rounded-xl border border-line bg-white text-[17px] font-semibold text-ink",
-                "active:bg-violet-50 disabled:opacity-50",
-                k.wide && "flex-[2] text-sm",
-                k.action === "back" && "text-bad",
-              )}
-            >
-              {k.action === "back" ? <Delete className="mx-auto h-5 w-5" aria-label="Xóa" /> : k.label}
-            </button>
+    <div className="rounded-[20px] bg-[#f1f0f6] p-4" aria-label="Bàn phím toán">
+      <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
+        <div className="grid gap-2">
+          {NUMBERS.map((row, i) => (
+            <div key={i} className="flex gap-2">
+              {row.map((k) => (
+                <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="light" />
+              ))}
+            </div>
           ))}
         </div>
-      ))}
+        <div className="grid gap-2">
+          {SYMBOLS.map((row, i) => (
+            <div key={i} className="flex gap-2">
+              {row.map((k) => (
+                <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="soft" />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="mt-2 flex gap-2 sm:mt-3">
+        {EXTRA.map((k) => (
+          <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="soft" />
+        ))}
+      </div>
     </div>
   );
 }
@@ -50,7 +87,7 @@ export function MathKeyboard({ onKey, disabled }: { onKey: (k: KeyPress) => void
 export function applyKey(value: string, start: number, end: number, k: KeyPress): { value: string; caret: number } {
   if ("insert" in k) {
     const v = value.slice(0, start) + k.insert + value.slice(end);
-    // "||" and "√(" put the caret inside
+    // "||" puts the caret inside
     const back = k.insert === "||" ? 1 : 0;
     return { value: v, caret: start + k.insert.length - back };
   }
