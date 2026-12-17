@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+/* Colours and type from the Penpot design system ("Design system · Học cùng") and docs/09-colours. */
+@theme {
+  --font-sans: var(--font-be-vietnam), ui-sans-serif, system-ui, sans-serif;
+
+  --color-bg: #f7f6fb;
+  --color-ink: #14121f;
+  --color-sub: #5c5a6e;
+  --color-line: #e7e4f0;
+  --color-violet: #7c3aed;
+  --color-violet-50: #f7f3ff;
+  --color-violet-100: #f3e8ff;
+  --color-magenta: #d946ef;
+  --color-sun: #facc15;
+  --color-ok: #15803d;
+  --color-ok-bg: #f0fdf4;
+  --color-warn: #92400e;
+  --color-warn-bg: #fef3c7;
+  --color-bad: #b42318;
+  --color-bad-bg: #fee4e2;
+
+  --radius-card: 20px;
+}
+
+@layer base {
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+  }
+  body {
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-violet);
+    outline-offset: 2px;
+  }
+}
+
+@utility bg-brand {
+  background-image: linear-gradient(135deg, var(--color-violet), var(--color-magenta));
+}
+
+/* Tutor replies (Markdown + KaTeX). */
+.prose-chat p {
+  margin: 0.4em 0;
+}
+.prose-chat ol,
+.prose-chat ul {
+  margin: 0.4em 0;
+  padding-left: 1.3em;
+}
+.prose-chat ol {
+  list-style: decimal;
+}
+.prose-chat ul {
+  list-style: disc;
+}
+.prose-chat code {
+  background: var(--color-violet-50);
+  border-radius: 6px;
+  padding: 0.1em 0.35em;
+  font-size: 0.92em;
+}
+.prose-chat pre {
+  background: #14112b;
+  color: #f3f0ff;
+  border-radius: 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  margin: 0.5em 0;
+}
+.prose-chat pre code {
+  background: none;
+  padding: 0;
+}
+.prose-chat .katex-display {
+  margin: 0.6em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}

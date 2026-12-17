@@ -1,0 +1,298 @@
+"use client";
+
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { AppHeader } from "@/components/app-header";
+import { RichText } from "@/components/chat/rich-text";
+import { LevelBar, NextSteps, SkillMap } from "@/components/learn/skill-map";
+import { Button } from "@/components/ui/button";
+import { Card, Label, Notice } from "@/components/ui/card";
+import { api, errorText, LEVEL_STYLE, type Progress, type Report } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { useMe } from "@/lib/use-me";
+
+const pct = (x: number | null) => (x === null ? "–" : `${Math.round(x * 100)}%`);
+
+// Phụ huynh · Báo cáo của con: the weekly report (strengths, weak skills with the questions that
+// show it and the likely root cause, next steps, time), the skill map, and "Giao bài tập".
+export default function ChildReportPage() {
+  const { id } = useParams<{ id: string }>();
+  const { me } = useMe();
+  const [days, setDays] = useState(7);
+  const [report, setReport] = useState<Report | null>(null);
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string>("");
+
+  useEffect(() => {
+    if (!me) return;
+    setError(null);
+    Promise.all([api.childReport(id, days), api.childProgress(id)]).then(
+      ([r, p]) => {
+        setReport(r);
+        setProgress(p);
+      },
+      (e) => setError(errorText(e)),
+    );
+  }, [me, id, days]);
+
+  if (!me) return <div className="min-h-dvh" />;
+  const child = me.profiles.find((p) => p.id === id);
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader me={me} />
+      <main className="mx-auto max-w-[1100px] px-6 py-8">
+        <Link href="/phu-huynh" className="inline-flex items-center gap-1 text-sm font-semibold text-violet">
+          <ArrowLeft className="h-4 w-4" /> Tổng quan
+        </Link>
+        <div className="mt-2 flex flex-wrap items-center gap-4">
+          <h1 className="flex-1 text-[28px] font-extrabold">
+            Báo cáo của {child?.display_name ?? report?.profile.display_name ?? "con"}
+          </h1>
+          <div className="flex rounded-full border border-line bg-white p-1">
+            {[7, 30].map((d) => (
+              <button
+                key={d}
+                onClick={() => setDays(d)}
+                className={cn("rounded-full px-4 py-1.5 text-sm font-semibold", days === d ? "bg-violet-50 text-violet" : "text-sub")}
+              >
+                {d} ngày
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && (
+          <Notice tone="bad" className="mt-4">
+            {error}
+          </Notice>
+        )}
+        {!report && !error && <div className="mt-6 h-48 animate-pulse rounded-[20px] bg-white" />}
+
+        {report && (
+          <>
+            <div className="mt-6 grid gap-3 sm:grid-cols-4">
+              <Stat label="Câu đã làm" value={String(report.questions)} hint={`${report.answers} lần trả lời`} />
+              <Stat label="Đúng ngay lần đầu" value={pct(report.accuracy)} />
+              <Stat label="Thời gian luyện" value={`${report.time_minutes} phút`} />
+              <Stat label="Lượt hỏi AI" value={String(report.ai_turns)} />
+            </div>
+
+            {!report.ready && (
+              <Notice tone="info" className="mt-5">
+                Chưa đủ dữ liệu để nhận xét: cần ít nhất 5 câu trong {report.period.days} ngày. Giao một bài tập ngắn để
+                Học cùng hiểu con hơn nhé.
+              </Notice>
+            )}
+
+            {report.ready && (
+              <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_1.4fr]">
+                <Card className="p-6">
+                  <h2 className="font-extrabold">Điểm mạnh</h2>
+                  {report.strengths.length === 0 && <p className="mt-2 text-sm text-sub">Chưa có kỹ năng nào vững hẳn.</p>}
+                  <ul className="mt-3 space-y-2">
+                    {report.strengths.map((s) => (
+                      <li key={s.skill} className="flex items-center gap-2 text-sm">
+                        <span className="h-2.5 w-2.5 rounded-full bg-ok" />
+                        <span className="flex-1">{s.name}</span>
+                        <span className="text-sub">
+                          {s.questions} câu · {pct(s.accuracy)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <h2 className="mt-6 font-extrabold">Nên làm tiếp</h2>
+                  <div className="mt-3">
+                    <NextSteps steps={report.next_steps} onPick={setFocus} stacked />
+                  </div>
+                </Card>
+
+                <Card className="p-6">
+                  <h2 className="font-extrabold">Cần luyện thêm</h2>
+                  {report.weak.length === 0 && <p className="mt-2 text-sm text-sub">Không có kỹ năng nào đáng lo trong kỳ này.</p>}
+                  <div className="mt-3 space-y-5">
+                    {report.weak.map((w) => (
+                      <div key={w.skill} className="border-l-4 pl-4" style={{ borderColor: LEVEL_STYLE.weak.color }}>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold">{w.name}</span>
+                          <span className="text-xs text-sub">
+                            {w.questions} câu · đúng {pct(w.accuracy)}
+                          </span>
+                          <button onClick={() => setFocus(w.skill)} className="ml-auto text-xs font-bold text-violet">
+                            Giao bài luyện →
+                          </button>
+                        </div>
+                        {w.root_cause && (
+                          <p className="mt-1 text-sm text-warn">
+                            Có thể do chưa vững kỹ năng nền: <b>{w.root_cause.name}</b>.
+                          </p>
+                        )}
+                        {w.examples.map((ex, i) => (
+                          <details key={i} className="mt-2 rounded-xl bg-bg px-3 py-2 text-sm">
+                            <summary className="cursor-pointer font-semibold">Ví dụ câu con làm sai</summary>
+                            <div className="mt-2">
+                              <RichText text={ex.prompt} />
+                            </div>
+                            <div className="mt-1">
+                              Con trả lời: <span className="font-mono font-semibold text-bad">{ex.answer}</span>
+                            </div>
+                            {ex.solution && (
+                              <div className="mt-1 flex items-baseline gap-1">
+                                Đáp án: <RichText text={`$${ex.solution}$`} />
+                              </div>
+                            )}
+                            <div className="mt-1 text-xs text-sub">{ex.feedback}</div>
+                          </details>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              </div>
+            )}
+
+            <AssignHomework
+              profileId={id}
+              name={child?.display_name ?? "con"}
+              skills={progress?.skills.map((s) => ({ code: s.code, name: `Lớp ${s.grade} · ${s.name}` })) ?? []}
+              focus={focus}
+              setFocus={setFocus}
+              counts={report.homework}
+            />
+
+            {progress && (
+              <Card className="mt-6 p-6">
+                <h2 className="mb-4 font-extrabold">Bản đồ kỹ năng Toán</h2>
+                <LevelBar levels={progress.levels} />
+                <div className="mt-6">
+                  <SkillMap progress={progress} onPick={setFocus} pickLabel="Giao bài về kỹ năng này" />
+                </div>
+              </Card>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <Card className="p-5">
+      <div className="text-xs font-semibold text-sub">{label}</div>
+      <div className="mt-1 text-2xl font-extrabold">{value}</div>
+      {hint && <div className="text-xs text-sub">{hint}</div>}
+    </Card>
+  );
+}
+
+function AssignHomework({
+  profileId,
+  name,
+  skills,
+  focus,
+  setFocus,
+  counts,
+}: {
+  profileId: string;
+  name: string;
+  skills: { code: string; name: string }[];
+  focus: string;
+  setFocus: (s: string) => void;
+  counts: Report["homework"];
+}) {
+  const [count, setCount] = useState(10);
+  const [due, setDue] = useState(7);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (focus) document.getElementById("giao-bai")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [focus]);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setMsg(null);
+    try {
+      const hw = await api.assignHomework(profileId, { count, skill: focus || null, due_in_days: due });
+      setMsg({ tone: "ok", text: `Đã giao «${hw.title}» (${hw.total} câu). ${name} sẽ thấy bài trong mục Bài tập.` });
+    } catch (err) {
+      setMsg({ tone: "bad", text: errorText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card id="giao-bai" className="mt-6 p-6">
+      <div className="flex flex-wrap items-baseline gap-3">
+        <h2 className="flex-1 font-extrabold">Giao bài tập cho {name}</h2>
+        <span className="text-sm text-sub">
+          Đang làm {counts.open} · quá hạn {counts.overdue} · đã xong {counts.done}
+        </span>
+      </div>
+      <p className="mt-1 text-sm text-sub">
+        Để trống kỹ năng: Học cùng tự trộn 60% chỗ yếu, 30% bài đang học, 10% ôn lại. Đáp án chỉ hiện khi con làm đúng.
+      </p>
+      <form onSubmit={submit} className="mt-4 grid items-end gap-4 sm:grid-cols-[2fr_1fr_1fr_auto]">
+        <div>
+          <Label htmlFor="hw-skill">Kỹ năng</Label>
+          <select
+            id="hw-skill"
+            value={focus}
+            onChange={(e) => setFocus(e.target.value)}
+            className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
+          >
+            <option value="">Tự chọn theo tiến độ của con</option>
+            {skills.map((s) => (
+              <option key={s.code} value={s.code}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <Label htmlFor="hw-count">Số câu</Label>
+          <select
+            id="hw-count"
+            value={count}
+            onChange={(e) => setCount(Number(e.target.value))}
+            className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
+          >
+            {[5, 10, 15, 20, 30].map((n) => (
+              <option key={n} value={n}>
+                {n} câu
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <Label htmlFor="hw-due">Hạn</Label>
+          <select
+            id="hw-due"
+            value={due}
+            onChange={(e) => setDue(Number(e.target.value))}
+            className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
+          >
+            {[1, 3, 7, 14].map((n) => (
+              <option key={n} value={n}>
+                {n} ngày
+              </option>
+            ))}
+          </select>
+        </div>
+        <Button type="submit" disabled={busy}>
+          {busy ? "Đang tạo…" : "Giao bài"}
+        </Button>
+      </form>
+      {msg && (
+        <Notice tone={msg.tone} className="mt-4">
+          {msg.text}
+        </Notice>
+      )}
+    </Card>
+  );
+}

@@ -1,0 +1,318 @@
+// Typed calls to the FastAPI backend, through the same-origin /api/v1 proxy (next.config.ts).
+
+export type Profile = {
+  id: string;
+  display_name: string;
+  birth_year: number;
+  age: number;
+  grade: number | null;
+  avatar: string;
+  kids_mode: boolean;
+};
+
+export type Me = {
+  user: { id: string; email: string; name: string | null; role: "parent" | "admin" };
+  family: { id: string; status: string; plan: string; trial_ends_at: string | null };
+  profiles: Profile[];
+  active_profile_id: string | null;
+};
+
+export type Subject = "math" | "physics" | "chemistry" | "english" | "literature" | "programming";
+
+export type Budget = {
+  full_used: number;
+  full_limit: number;
+  saver_used: number;
+  saver_limit: number;
+  tier: "full" | "saver" | null;
+  resets_at: string;
+};
+
+export type Conversation = {
+  id: string;
+  subject: Subject;
+  mode: "friend" | "tutor";
+  item_id?: string | null;
+  title: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  tools: { name: string; output: string }[];
+  tier: "full" | "saver" | null;
+  reported_wrong: boolean;
+  created_at: string;
+};
+
+// ---------------------------------------------------------------- practice and homework
+
+export type Level = "new" | "weak" | "learning" | "strong";
+export type PickReason = "weak" | "current" | "review";
+
+export type Mastery = { skill: string; p_known: number | null; level: Level; level_name: string };
+
+export type ItemState = {
+  tries: number;
+  solved: boolean;
+  done: boolean;
+  reveal: boolean;
+  first_try_correct?: boolean;
+  last_feedback?: string;
+  last_answer?: string;
+};
+
+export type Solution = { display: string | null; tex: string | null };
+
+export type Item = {
+  id: string;
+  subject: Subject;
+  skill: string;
+  skill_name: string;
+  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice";
+  prompt: string;
+  choices: string[] | null;
+  answer_format: string | null;
+  steps: boolean;
+  difficulty: number;
+  reason?: PickReason;
+  state?: ItemState;
+  solution?: Solution;
+};
+
+export type AttemptResult =
+  | { status: "invalid"; feedback: string }
+  | {
+      status: "graded";
+      correct: boolean;
+      score: number;
+      feedback: string;
+      error_step: number | null;
+      tries: number;
+      done: boolean;
+      mastery: Mastery;
+      solution?: Solution;
+    };
+
+export type HomeworkSummary = {
+  id: string;
+  title: string;
+  subject: Subject;
+  created_by: "learner" | "parent";
+  due_at: string;
+  created_at: string;
+  total: number;
+  done: number;
+  solved: number;
+  status: "open" | "overdue" | "done";
+};
+
+export type HomeworkDetail = HomeworkSummary & { items: Item[] };
+
+export type SkillInfo = { code: string; subject: Subject; grade: number; name: string; prereqs: string[] };
+
+export type SkillProgress = SkillInfo &
+  Mastery & { attempts: number; correct: number; due_at: string | null };
+
+export type Progress = {
+  subject: Subject;
+  grade: number;
+  levels: Record<Level, number>;
+  skills: SkillProgress[];
+  next_steps: { skill: string; name: string; reason: PickReason }[];
+};
+
+export type ReportSkill = Mastery & { name: string; questions: number; accuracy: number };
+
+export type Report = {
+  profile: { id: string; display_name: string };
+  period: { from: string; to: string; days: number };
+  ready: boolean;
+  questions: number;
+  answers: number;
+  accuracy: number | null;
+  time_minutes: number;
+  ai_turns: number;
+  skills_practiced: ReportSkill[];
+  strengths: ReportSkill[];
+  weak: (ReportSkill & {
+    examples: { prompt: string; answer: string; feedback: string; solution: string | null }[];
+    root_cause: { skill: string; name: string } | null;
+  })[];
+  next_steps: Progress["next_steps"];
+  homework: { open: number; overdue: number; done: number };
+};
+
+export type HomeworkIn = { count?: number; skill?: string | null; due_in_days?: number; title?: string | null };
+
+export type StreamEvent =
+  | { type: "start"; user_message_id: string; tier: "full" | "saver" }
+  | { type: "delta"; text: string }
+  | { type: "tool"; name: string; label: string; status: "running" | "done"; output?: string }
+  | { type: "done"; message_id: string; budget: Budget }
+  | { type: "error"; code: string };
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+  ) {
+    super(code);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`/api/v1${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let code = `http_${res.status}`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") code = body.detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, code);
+  }
+  return (await res.json()) as T;
+}
+
+const post = <T>(path: string, body?: unknown) =>
+  request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+
+export const api = {
+  me: () => request<Me>("/me"),
+  requestLink: (email: string) =>
+    post<{ sent: boolean; expires_in_minutes: number; dev_link?: string }>("/auth/magic-link", { email }),
+  verify: (token: string) => post<Me>("/auth/verify", { token }),
+  logout: () => post<{ ok: boolean }>("/auth/logout"),
+  createProfile: (body: { display_name: string; birth_year: number; grade: number | null }) =>
+    post<Profile>("/profiles", body),
+  activateProfile: (id: string) => post<Profile>(`/profiles/${id}/activate`),
+  deactivateProfile: () => post<{ ok: boolean }>("/profiles/deactivate"),
+  budget: () => request<Budget>("/budget"),
+  conversations: () => request<Conversation[]>("/conversations"),
+  conversation: (id: string) => request<Conversation & { messages: ChatMessage[] }>(`/conversations/${id}`),
+  createConversation: (subject: Subject) => post<Conversation>("/conversations", { subject }),
+  reportWrong: (messageId: string) => post<{ ok: boolean }>(`/messages/${messageId}/report`),
+  // practice and homework (SymPy-graded, no AI turns)
+  skills: () => request<{ subject: Subject; skills: SkillInfo[] }>("/learning/skills"),
+  nextItem: (skill?: string | null) => post<Item & { reason: PickReason }>("/practice/next", { skill: skill ?? null }),
+  answer: (itemId: string, body: { answer: string; steps?: string[]; homework_id?: string | null; time_ms?: number }) =>
+    post<AttemptResult>(`/items/${itemId}/attempts`, body),
+  askTutor: (itemId: string) => post<Conversation>(`/items/${itemId}/ask`),
+  reportItem: (itemId: string) => post<{ ok: boolean }>(`/items/${itemId}/report`),
+  homework: () => request<HomeworkSummary[]>("/homework"),
+  homeworkDetail: (id: string) => request<HomeworkDetail>(`/homework/${id}`),
+  createHomework: (body: HomeworkIn) => post<HomeworkDetail>("/homework", body),
+  progress: () => request<Progress>("/learning/progress"),
+  // parent area (no learner active on this device)
+  childProgress: (profileId: string) => request<Progress>(`/parent/profiles/${profileId}/progress`),
+  childReport: (profileId: string, days = 7) => request<Report>(`/parent/profiles/${profileId}/report?days=${days}`),
+  assignHomework: (profileId: string, body: HomeworkIn) =>
+    post<HomeworkSummary & { profile_id: string }>(`/parent/profiles/${profileId}/homework`, body),
+  adminOverview: () =>
+    request<{
+      families: number;
+      learners: number;
+      users: number;
+      today: { day: string; ai_turns: number; cost_vnd: number };
+      reported_wrong: number;
+    }>("/admin/overview"),
+};
+
+/** Send a learner message and read the tutor's reply as Server-Sent Events. */
+export async function streamMessage(
+  conversationId: string,
+  text: string,
+  onEvent: (e: StreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/v1/conversations/${conversationId}/messages`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({ text }),
+    credentials: "same-origin",
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    let code = `http_${res.status}`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") code = body.detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new ApiError(res.status, code);
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    let sep: number;
+    while ((sep = buffer.indexOf("\n\n")) >= 0) {
+      const chunk = buffer.slice(0, sep);
+      buffer = buffer.slice(sep + 2);
+      for (const line of chunk.split("\n")) {
+        if (line.startsWith("data: ")) onEvent(JSON.parse(line.slice(6)) as StreamEvent);
+      }
+    }
+  }
+}
+
+export const SUBJECTS: { id: Subject; name: string; hint: string; color: string; bg: string; icon: string }[] = [
+  { id: "math", name: "Toán", hint: "Đại số, hình học, giải tích", color: "#4F46E5", bg: "#EEF2FF", icon: "∑" },
+  { id: "physics", name: "Vật lý", hint: "Chuyển động, điện, sóng", color: "#0E7490", bg: "#ECFEFF", icon: "⚡" },
+  { id: "chemistry", name: "Hóa học", hint: "Phương trình, mol, cấu tạo", color: "#15803D", bg: "#F0FDF4", icon: "⚗" },
+  { id: "english", name: "Tiếng Anh", hint: "Ngữ pháp, từ vựng, viết", color: "#C2410C", bg: "#FFF7ED", icon: "Aa" },
+  { id: "literature", name: "Ngữ văn", hint: "Đọc hiểu, viết, nghị luận", color: "#BE123C", bg: "#FFF1F2", icon: "✎" },
+  { id: "programming", name: "Lập trình", hint: "Python cơ bản", color: "#7C3AED", bg: "#F5F3FF", icon: "</>" },
+];
+
+export const REASON_TEXT: Record<PickReason, string> = {
+  weak: "Luyện chỗ còn yếu",
+  current: "Bài đang học",
+  review: "Ôn lại cho nhớ lâu",
+};
+
+export const LEVEL_STYLE: Record<Level, { name: string; color: string; bg: string }> = {
+  new: { name: "Chưa học", color: "#8a879b", bg: "#f1f0f5" },
+  weak: { name: "Cần luyện", color: "#b42318", bg: "#fee4e2" },
+  learning: { name: "Đang tiến bộ", color: "#92400e", bg: "#fef3c7" },
+  strong: { name: "Vững", color: "#15803d", bg: "#dcfce7" },
+};
+
+export const subjectById = (id: Subject) => SUBJECTS.find((s) => s.id === id)!;
+
+export const ERROR_TEXT: Record<string, string> = {
+  not_logged_in: "Bạn cần đăng nhập lại.",
+  session_expired: "Phiên đăng nhập đã hết hạn. Đăng nhập lại nhé.",
+  link_used_or_invalid: "Liên kết này không dùng được nữa (đã dùng hoặc không đúng).",
+  link_expired: "Liên kết đã quá 15 phút. Gửi liên kết mới nhé.",
+  too_many_links: "Bạn đã yêu cầu quá nhiều liên kết. Thử lại sau ít phút.",
+  out_of_ai_turns: "Hôm nay đã hết lượt hỏi Học cùng. Bạn vẫn luyện tập được; lượt mới mở lúc 6:00 sáng.",
+  plan_inactive: "Gói học đang tạm dừng. Nhờ phụ huynh mở lại nhé.",
+  ai_unavailable: "Học cùng đang bận một chút. Bạn thử gửi lại nhé.",
+  too_many_profiles: "Một gia đình có tối đa 6 hồ sơ.",
+  generator_busy: "Máy đang tạo câu hỏi hơi lâu. Bạn thử lại nhé.",
+  item_hidden: "Câu này đã được báo sai và đang chờ kiểm tra. Mình chuyển sang câu khác nhé.",
+  item_not_found: "Không tìm thấy câu hỏi này.",
+  homework_not_found: "Không tìm thấy bài tập này.",
+  homework_item_not_found: "Câu này không thuộc bài tập đang làm.",
+  skill_not_found: "Không tìm thấy kỹ năng này.",
+  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có môn Toán.",
+  parent_area_only: "Phần này dành cho phụ huynh. Bấm «Đổi người học» để về khu phụ huynh.",
+  profile_not_found: "Không tìm thấy hồ sơ này.",
+};
+
+export const errorText = (e: unknown) =>
+  e instanceof ApiError ? (ERROR_TEXT[e.code] ?? "Có lỗi xảy ra. Bạn thử lại nhé.") : "Không kết nối được. Kiểm tra mạng nhé.";

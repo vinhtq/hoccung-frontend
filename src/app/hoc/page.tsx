@@ -1,0 +1,369 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { RichText } from "@/components/chat/rich-text";
+import { LearnerHeader } from "@/components/learn/learner-header";
+import { Button } from "@/components/ui/button";
+import { Notice } from "@/components/ui/card";
+import {
+  ApiError,
+  api,
+  type Budget,
+  type ChatMessage,
+  type Conversation,
+  errorText,
+  type Subject,
+  SUBJECTS,
+  streamMessage,
+  subjectById,
+} from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { useLearner } from "@/lib/use-learner";
+
+type ToolState = { name: string; label: string; status: "running" | "done"; output?: string };
+type LiveMessage = ChatMessage & { live?: boolean; toolStates?: ToolState[] };
+
+// Phiên học · Desktop 1440 / iPad (Penpot "App · Học sinh"): subjects and history on the left,
+// the conversation in the middle, the daily AI-turn meter in the header (states 13–15).
+export default function LearnPage() {
+  const { me, profile } = useLearner();
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [active, setActive] = useState<Conversation | null>(null);
+  const [messages, setMessages] = useState<LiveMessage[]>([]);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  const loadSide = useCallback(async () => {
+    const [b, list] = await Promise.all([api.budget(), api.conversations()]);
+    setBudget(b);
+    setConversations(list);
+  }, []);
+
+  useEffect(() => {
+    if (profile) void loadSide().catch((e) => setError(errorText(e)));
+  }, [profile, loadSide]);
+
+  // "Hỏi gia sư" from a practice or homework question opens its chat here: /hoc?c=<id>
+  useEffect(() => {
+    if (!profile) return;
+    const id = new URLSearchParams(window.location.search).get("c");
+    if (!id) return;
+    window.history.replaceState(null, "", "/hoc");
+    api.conversation(id).then(
+      ({ messages: list, ...conv }) => {
+        setActive(conv);
+        setMessages(list);
+        setConversations((c) => (c.some((x) => x.id === conv.id) ? c : [conv, ...c]));
+      },
+      (e) => setError(errorText(e)),
+    );
+  }, [profile]);
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  async function open(conv: Conversation) {
+    setError(null);
+    setActive(conv);
+    const detail = await api.conversation(conv.id);
+    setMessages(detail.messages);
+  }
+
+  async function startSubject(subject: Subject) {
+    setError(null);
+    const conv = await api.createConversation(subject);
+    setActive(conv);
+    setMessages([]);
+    setConversations((c) => [conv, ...c]);
+  }
+
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault();
+    const value = text.trim();
+    if (!value || !active || sending) return;
+    setSending(true);
+    setError(null);
+    setText("");
+    const now = new Date().toISOString();
+    const userMsg: LiveMessage = {
+      id: `local-${now}`,
+      role: "user",
+      content: value,
+      tools: [],
+      tier: null,
+      reported_wrong: false,
+      created_at: now,
+    };
+    const reply: LiveMessage = { ...userMsg, id: `live-${now}`, role: "assistant", content: "", live: true, toolStates: [] };
+    setMessages((m) => [...m, userMsg, reply]);
+    const patch = (fn: (m: LiveMessage) => LiveMessage) =>
+      setMessages((list) => list.map((m) => (m.id === reply.id || (m.live && m.role === "assistant") ? fn(m) : m)));
+
+    try {
+      await streamMessage(active.id, value, (ev) => {
+        if (ev.type === "start") patch((m) => ({ ...m, tier: ev.tier }));
+        else if (ev.type === "delta") patch((m) => ({ ...m, content: m.content + ev.text }));
+        else if (ev.type === "tool")
+          patch((m) => {
+            const others = (m.toolStates ?? []).filter((t) => !(t.name === ev.name && t.status === "running"));
+            return { ...m, toolStates: [...others, { name: ev.name, label: ev.label, status: ev.status, output: ev.output }] };
+          });
+        else if (ev.type === "done") {
+          patch((m) => ({
+            ...m,
+            id: ev.message_id,
+            live: false,
+            tools: (m.toolStates ?? []).filter((t) => t.status === "done").map((t) => ({ name: t.name, output: t.output ?? "" })),
+          }));
+          setBudget(ev.budget);
+        } else if (ev.type === "error") {
+          setError(errorText(new ApiError(503, ev.code)));
+          setMessages((list) => list.filter((m) => !m.live));
+        }
+      });
+      if (!active.title) setConversations((list) => list.map((c) => (c.id === active.id ? { ...c, title: value.slice(0, 80) } : c)));
+    } catch (err) {
+      setError(errorText(err));
+      setMessages((list) => list.filter((m) => !m.live));
+      if (err instanceof ApiError && err.code === "out_of_ai_turns") void api.budget().then(setBudget);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  if (!me || !profile) return <div className="min-h-dvh" />;
+  const subject = active ? subjectById(active.subject) : null;
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <LearnerHeader profile={profile}>
+        {subject && (
+          <span className="rounded-full px-3 py-1 text-sm font-bold" style={{ color: subject.color, background: subject.bg }}>
+            {subject.name}
+          </span>
+        )}
+        {budget && <TurnMeter budget={budget} />}
+      </LearnerHeader>
+
+      <div className="flex min-h-0 flex-1">
+        <aside className="hidden w-[280px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-line bg-white p-4 md:flex">
+          <div>
+            <div className="mb-2 px-1 text-xs font-bold tracking-wide text-sub uppercase">Bắt đầu phiên mới</div>
+            <div className="grid grid-cols-2 gap-2">
+              {SUBJECTS.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => startSubject(s.id)}
+                  className="rounded-xl px-3 py-2.5 text-left text-sm font-bold transition hover:brightness-95"
+                  style={{ background: s.bg, color: s.color }}
+                >
+                  <span className="mr-1.5">{s.icon}</span>
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="min-h-0">
+            <div className="mb-2 px-1 text-xs font-bold tracking-wide text-sub uppercase">Phiên gần đây</div>
+            {conversations.length === 0 && <p className="px-1 text-sm text-sub">Chưa có phiên học nào.</p>}
+            <ul className="space-y-1">
+              {conversations.map((c) => (
+                <li key={c.id}>
+                  <button
+                    onClick={() => open(c)}
+                    className={cn(
+                      "w-full truncate rounded-lg px-3 py-2 text-left text-sm hover:bg-violet-50",
+                      active?.id === c.id && "bg-violet-50 font-semibold text-violet",
+                    )}
+                  >
+                    <span style={{ color: subjectById(c.subject).color }}>{subjectById(c.subject).icon}</span>{" "}
+                    {c.title ?? `${subjectById(c.subject).name} · phiên mới`}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+
+        <main className="flex min-w-0 flex-1 flex-col">
+          {!active ? (
+            <PickSubject name={profile.display_name} onPick={startSubject} />
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
+                <div className="mx-auto max-w-[760px] space-y-5">
+                  {messages.length === 0 && (
+                    <div className="rounded-[20px] border border-line bg-white p-6 text-sub">
+                      {active.item_id
+                        ? `Mình đã xem câu bạn vừa làm và các câu trả lời của bạn. Bạn chưa hiểu chỗ nào? Ví dụ: "Bước đầu tiên làm thế nào?"`
+                        : `Chào ${profile.display_name}! Hôm nay mình học gì môn ${subject?.name}? Bạn có thể gửi một bài tập, hoặc hỏi điều bạn chưa hiểu.`}
+                    </div>
+                  )}
+                  {messages.map((m) => (
+                    <MessageBubble key={m.id} m={m} />
+                  ))}
+                  <div ref={bottom} />
+                </div>
+              </div>
+              <div className="border-t border-line bg-white px-4 py-3 sm:px-8">
+                <div className="mx-auto max-w-[760px]">
+                  {error && (
+                    <Notice tone={error.includes("hết lượt") ? "warn" : "bad"} className="mb-3">
+                      {error}
+                    </Notice>
+                  )}
+                  {budget?.tier === "saver" && !error && (
+                    <p className="mb-2 text-xs text-sub">
+                      Đã dùng hết lượt AI đầy đủ hôm nay. Học cùng vẫn giúp bạn, câu trả lời sẽ ngắn hơn.
+                    </p>
+                  )}
+                  <form onSubmit={send} className="flex items-end gap-3">
+                    <textarea
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          void send();
+                        }
+                      }}
+                      rows={1}
+                      maxLength={4000}
+                      placeholder="Hỏi Học cùng…"
+                      disabled={budget?.tier === null}
+                      className="max-h-40 min-h-12 flex-1 resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-[15px] focus:border-violet focus:outline-none"
+                    />
+                    <Button type="submit" disabled={sending || !text.trim() || budget?.tier === null}>
+                      {sending ? "…" : "Gửi"}
+                    </Button>
+                  </form>
+                  <p className="mt-2 text-center text-[11px] text-sub">
+                    Học cùng là AI và có thể sai. Phép tính được kiểm tra bằng SymPy.
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function TurnMeter({ budget }: { budget: Budget }) {
+  const saver = budget.tier === "saver";
+  const out = budget.tier === null;
+  const used = saver ? budget.saver_used : budget.full_used;
+  const limit = saver ? budget.saver_limit : budget.full_limit;
+  const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-bold",
+        out ? "bg-bad-bg text-bad" : saver ? "bg-warn-bg text-warn" : "bg-violet-50 text-violet",
+      )}
+      title="Lượt hỏi Học cùng hôm nay, mở lại lúc 6:00 sáng"
+    >
+      ✦ {out ? "Hết lượt AI hôm nay" : saver ? `Tiết kiệm ${used}/${limit}` : `AI hôm nay ${used}/${limit}`}
+      {!out && (
+        <span className="h-1.5 w-14 overflow-hidden rounded-full bg-white">
+          <span className="bg-brand block h-full" style={{ width: `${pct}%` }} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function MessageBubble({ m }: { m: LiveMessage }) {
+  const [reported, setReported] = useState(m.reported_wrong);
+  if (m.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div className="bg-brand max-w-[80%] rounded-2xl rounded-br-md px-4 py-2.5 text-[15px] whitespace-pre-wrap text-white">
+          {m.content}
+        </div>
+      </div>
+    );
+  }
+  const tools = m.toolStates ?? m.tools.map((t) => ({ name: t.name, label: "", status: "done" as const, output: t.output }));
+  const checked = tools.filter((t) => t.name === "sympy_tool");
+  return (
+    <div className="flex gap-3">
+      <img src="/brand/hoccung-mark-color.svg" alt="" className="mt-1 h-8 w-8 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <div className="rounded-2xl rounded-tl-md border border-line bg-white px-4 py-3">
+          {tools
+            .filter((t) => t.status === "running")
+            .map((t) => (
+              <div key={t.name} className="mb-2 flex items-center gap-2 text-xs font-semibold text-violet">
+                <span className="h-3 w-3 animate-spin rounded-full border-2 border-violet-100 border-t-violet" />
+                {t.label}…
+              </div>
+            ))}
+          {m.content ? (
+            <RichText text={m.content} />
+          ) : (
+            m.live && <span className="inline-block h-4 w-2 animate-pulse bg-violet/60" aria-label="Đang trả lời" />
+          )}
+          {checked.length > 0 && !m.live && (
+            <details className="mt-2">
+              <summary className="inline-flex cursor-pointer rounded-lg bg-ok-bg px-2 py-1 text-xs font-bold text-ok">
+                ✓ Đã kiểm tra bằng SymPy
+              </summary>
+              <ul className="mt-1 space-y-0.5 text-xs text-sub">
+                {checked.map((t, i) => (
+                  <li key={i} className="font-mono">
+                    {t.output}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </div>
+        {!m.live && !m.id.startsWith("live-") && (
+          <button
+            disabled={reported}
+            onClick={async () => {
+              await api.reportWrong(m.id);
+              setReported(true);
+            }}
+            className="mt-1 ml-1 text-xs font-semibold text-sub hover:text-bad disabled:text-ok"
+          >
+            {reported ? "Đã báo sai · cảm ơn bạn" : "Báo sai"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PickSubject({ name, onPick }: { name: string; onPick: (s: Subject) => void }) {
+  return (
+    <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+      <h1 className="text-[28px] font-extrabold">Chào {name}! Hôm nay học gì nào?</h1>
+      <p className="mt-1 text-sub">Chọn một môn để bắt đầu phiên học mới.</p>
+      <div className="mt-6 grid max-w-[900px] gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {SUBJECTS.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => onPick(s.id)}
+            className="rounded-[20px] p-6 text-left transition hover:-translate-y-0.5 hover:shadow-md"
+            style={{ background: s.bg }}
+          >
+            <div className="text-3xl font-extrabold" style={{ color: s.color }}>
+              {s.icon}
+            </div>
+            <div className="mt-4 text-lg font-extrabold" style={{ color: s.color }}>
+              {s.name}
+            </div>
+            <div className="text-sm text-sub">{s.hint}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,178 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { AppHeader } from "@/components/app-header";
+import { Button } from "@/components/ui/button";
+import { Card, Input, Label, Notice } from "@/components/ui/card";
+import { api, errorText, type Profile } from "@/lib/api";
+import { useMe } from "@/lib/use-me";
+
+const AVATAR_BG = ["#F3E8FF", "#E0F2FE", "#DCFCE7", "#FEF3C7", "#FFE4E6", "#EDE9FE"];
+
+function daysLeft(iso: string | null) {
+  if (!iso) return null;
+  return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
+}
+
+// Phụ huynh · Tổng quan (first cut): trial banner, "Ai đang học?", add a child profile.
+export default function ParentHome() {
+  const { me, reload } = useMe();
+  const router = useRouter();
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!me) return <div className="min-h-dvh" />;
+  const trialDays = me.family.status === "trial" ? daysLeft(me.family.trial_ends_at) : null;
+
+  async function startLearning(p: Profile) {
+    setBusy(p.id);
+    try {
+      await api.activateProfile(p.id);
+      router.push("/hoc");
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="min-h-dvh">
+      <AppHeader me={me} />
+      <main className="mx-auto max-w-[1200px] px-6 py-8">
+        {trialDays !== null && (
+          <Notice tone={trialDays <= 2 ? "warn" : "info"} className="mb-6">
+            {trialDays > 0
+              ? `Học thử miễn phí: còn ${trialDays} ngày. Không tự động trừ tiền khi hết hạn.`
+              : "Học thử đã kết thúc. Chọn gói để các con học tiếp."}
+          </Notice>
+        )}
+
+        <h1 className="text-[28px] font-extrabold">Ai đang học?</h1>
+        <p className="mt-1 text-sub">Chọn hồ sơ để vào học trên máy này.</p>
+        {error && (
+          <Notice tone="bad" className="mt-4">
+            {error}
+          </Notice>
+        )}
+
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {me.profiles.map((p, i) => (
+            <Card key={p.id} className="flex flex-col items-center p-6 text-center">
+              <div
+                className="grid h-20 w-20 place-items-center rounded-full text-3xl font-extrabold text-violet"
+                style={{ background: AVATAR_BG[i % AVATAR_BG.length] }}
+              >
+                {p.display_name.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="mt-3 text-lg font-bold">{p.display_name}</div>
+              <div className="text-sm text-sub">
+                {p.age} tuổi{p.grade ? ` · lớp ${p.grade}` : ""}
+                {p.kids_mode ? " · giao diện bé" : ""}
+              </div>
+              <Button className="mt-4 w-full" onClick={() => startLearning(p)} disabled={busy !== null}>
+                {busy === p.id ? "Đang mở…" : "Vào học"}
+              </Button>
+              <Link href={`/phu-huynh/bao-cao/${p.id}`} className="mt-3 text-sm font-semibold text-violet">
+                Báo cáo &amp; giao bài
+              </Link>
+            </Card>
+          ))}
+          <button
+            onClick={() => setAdding(true)}
+            className="grid min-h-[220px] place-items-center rounded-[20px] border-2 border-dashed border-line bg-white/50 text-sub hover:border-violet hover:text-violet"
+          >
+            <span className="text-center">
+              <span className="block text-4xl">＋</span>
+              <span className="font-semibold">Thêm hồ sơ của con</span>
+            </span>
+          </button>
+        </div>
+
+        {adding && <AddProfile onDone={() => (setAdding(false), void reload())} onCancel={() => setAdding(false)} />}
+      </main>
+    </div>
+  );
+}
+
+function AddProfile({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [name, setName] = useState("");
+  const [year, setYear] = useState("");
+  const [grade, setGrade] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const thisYear = new Date().getFullYear();
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const birth = Number(year);
+    if (!birth || thisYear - birth < 6) {
+      setError("Học cùng dành cho các bạn từ 6 tuổi.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createProfile({ display_name: name.trim(), birth_year: birth, grade: grade ? Number(grade) : null });
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-20 grid place-items-center bg-ink/40 p-6" onClick={onCancel}>
+      <Card className="w-full max-w-[480px] p-8" onClick={(e) => e.stopPropagation()}>
+        <h2 className="text-xl font-extrabold">Hồ sơ của con</h2>
+        <p className="mt-1 text-sm text-sub">Con không cần email hay mật khẩu. Phụ huynh quản lý hồ sơ này.</p>
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          <div>
+            <Label htmlFor="name">Tên gọi</Label>
+            <Input id="name" required maxLength={40} value={name} onChange={(e) => setName(e.target.value)} placeholder="Minh" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label htmlFor="year">Năm sinh</Label>
+              <Input
+                id="year"
+                required
+                inputMode="numeric"
+                value={year}
+                onChange={(e) => setYear(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                placeholder="2014"
+              />
+            </div>
+            <div>
+              <Label htmlFor="grade">Lớp (không bắt buộc)</Label>
+              <select
+                id="grade"
+                className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
+                value={grade}
+                onChange={(e) => setGrade(e.target.value)}
+              >
+                <option value="">Chưa chọn</option>
+                {Array.from({ length: 12 }, (_, i) => (
+                  <option key={i + 1} value={i + 1}>
+                    Lớp {i + 1}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {error && <Notice tone="bad">{error}</Notice>}
+          <div className="flex gap-3 pt-2">
+            <Button type="button" variant="secondary" className="flex-1" onClick={onCancel}>
+              Hủy
+            </Button>
+            <Button type="submit" className="flex-1" disabled={busy}>
+              {busy ? "Đang lưu…" : "Tạo hồ sơ"}
+            </Button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+}
