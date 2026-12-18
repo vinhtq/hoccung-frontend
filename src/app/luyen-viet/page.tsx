@@ -7,6 +7,7 @@ import { PassageCard } from "@/components/learn/exercise-player";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
+import { Mascot, preloadMascot } from "@/components/mascot";
 import { api, type Budget, errorText, type Writing, type WritingTask } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useLearner } from "@/lib/use-learner";
@@ -200,6 +201,8 @@ function TaskView({ task, onBack }: { task: WritingTask; onBack: () => void }) {
     if (editing) localStorage.setItem(draftKey, text);
   }, [editing, text, draftKey]);
 
+  useEffect(() => preloadMascot("dang-nghi", "vui-mung", "dong-vien"), []);
+
   const words = useMemo(() => countWords(text), [text]);
   const paragraphs = useMemo(() => countParagraphs(text), [text]);
   const [lo, hi] = task.words;
@@ -309,7 +312,8 @@ function TaskView({ task, onBack }: { task: WritingTask; onBack: () => void }) {
               </Button>
             )}
             <div className="flex-1" />
-            {turnsLeft !== null && (
+            {busy && <Mascot mood="dang-nghi" size={64} tappable={false} className="-my-3" />}
+            {turnsLeft !== null && !busy && (
               <span className="text-sm text-sub">
                 {turnsLeft > 0 ? `Dùng 1 lượt hỏi (hôm nay còn ${turnsLeft})` : "Hôm nay đã hết lượt hỏi"}
               </span>
@@ -430,8 +434,14 @@ function FeedbackView({
         </div>
       </div>
 
-      <div className="flex items-start gap-3 rounded-[20px] border border-violet/20 bg-violet-50 px-5 py-4">
-        <img src="/brand/hoccung-mark-color.svg" alt="" className="h-9 w-9 shrink-0" />
+      <div className="flex items-center gap-3 rounded-[20px] border border-violet/20 bg-violet-50 px-5 py-4">
+        {/* Cheers when every point is met, encourages otherwise; replays for each new version. */}
+        <Mascot
+          key={writing.id}
+          mood={fb.criteria.every((c) => c.level === "dat") ? "vui-mung" : "dong-vien"}
+          size={84}
+          className="-my-3 -ml-2"
+        />
         <div className="text-[15px]">
           <p>
             <span className="font-bold">Điểm làm tốt: </span>

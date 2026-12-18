@@ -335,7 +335,8 @@ function MessageBubble({ m }: { m: LiveMessage }) {
   const checked = tools.filter((t) => t.name === "sympy_tool");
   return (
     <div className="flex gap-3">
-      <img src="/brand/hoccung-mark-color.svg" alt="" className="mt-1 h-8 w-8 shrink-0" />
+      {/* The still 3D character; the animated one lives beside the composer. */}
+      <img src="/mascot/avatar.png" alt="" width={40} height={40} className="mt-0.5 h-10 w-10 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="rounded-2xl rounded-tl-md border border-line bg-white px-4 py-3">
           {tools

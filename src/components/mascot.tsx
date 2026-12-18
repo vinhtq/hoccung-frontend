@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
-/** The Học cùng character's moods. Each is a transparent animated WebP in /public/mascot,
+/** The Học cùng character's moods. Each is a transparent animated AVIF (WebP fallback) in /public/mascot,
  *  rendered in Blender (source: ai-tutor/mascot/hoccung-mascot.blend), 240×240, 30 fps. */
 export type Mood = "idle" | "chao" | "dang-nghi" | "dang-noi" | "vui-mung" | "dong-vien" | "buon-ngu" | "ngu";
 
@@ -26,13 +26,28 @@ const LABEL: Record<Mood, string> = {
   ngu: "Học cùng đang ngủ",
 };
 
+// Animated AVIF is less than half the size of WebP; browsers that can't decode it
+// (Safari before 16) get the WebP files.
+const AVIF_1PX =
+  "data:image/avif;base64,AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAAGGbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAHCAAAAIQACAAAAAQAAAa4AAAAUAAAAQmlpbmYAAAAAAAIAAAAaaW5mZQIAAAAAAQAAYXYwMUNvbG9yAAAAABppbmZlAgAAAAACAABhdjAxQWxwaGEAAAAAGmlyZWYAAAAAAAAADmF1eGwAAgABAAEAAADDaXBycAAAAJ1pcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAAA5waXhpAAAAAAEIAAAADGF2MUOBABwAAAAAOGF1eEMAAAAAdXJuOm1wZWc6bXBlZ0I6Y2ljcDpzeXN0ZW1zOmF1eGlsaWFyeTphbHBoYQAAAAAeaXBtYQAAAAAAAAACAAEEAQKDBAACBAEFhgcAAAA9bWRhdBIACgQYAAYVMgoYACihAAIhHctgEgAKCBgABogIaDQgMhMZR4eGIYeeeeaAAACQQMkcYUK+";
+let ext: Promise<"avif" | "webp"> | null = null;
+function format() {
+  ext ??= new Promise((resolve) => {
+    const probe = new Image();
+    probe.onload = () => resolve(probe.width > 0 ? "avif" : "webp");
+    probe.onerror = () => resolve("webp");
+    probe.src = AVIF_1PX;
+  });
+  return ext;
+}
+
 // Each clip is fetched once; every play gets its own object URL so the animation restarts
 // from the first frame (the same URL would keep playing where the browser left it).
 const clips = new Map<Mood, Promise<Blob>>();
 function load(m: Mood): Promise<Blob> {
   let p = clips.get(m);
   if (!p) {
-    p = fetch(`/mascot/${m}.webp`).then((r) => {
+    p = format().then((e) => fetch(`/mascot/${m}.${e}`)).then((r) => {
       if (!r.ok) throw new Error(`mascot ${m}: ${r.status}`);
       return r.blob();
     });
@@ -129,7 +144,7 @@ export function Mascot({
 
   const label = LABEL[reduced ? mood : playing];
   const img = (
-    // A plain <img>: next/image would re-encode the animated WebP.
+    // A plain <img>: next/image would re-encode the animation.
     <img
       src={reduced || !src ? "/mascot/poster.png" : src}
       alt={label}
