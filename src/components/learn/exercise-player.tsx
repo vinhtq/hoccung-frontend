@@ -19,6 +19,7 @@ const KIND_LABEL: Record<Item["kind"], string> = {
   pair: "Giải hệ",
   inequality: "Bất phương trình",
   choice: "Chọn đáp án",
+  quantity: "Tính đại lượng",
 };
 
 type Graded = Extract<AttemptResult, { status: "graded" }>;
@@ -245,7 +246,9 @@ export function ExercisePlayer({
                     value={s}
                     onFocus={() => (focused.current = i + 1)}
                     onChange={(e) => setValue(i + 1, e.target.value)}
-                    placeholder="Một bước biến đổi, ví dụ: 2x = 6"
+                    placeholder={
+                      item.kind === "quantity" ? "Một bước, ví dụ: v = s : t = 120 : 4" : "Một bước biến đổi, ví dụ: 2x = 6"
+                    }
                     className="h-12 flex-1 rounded-xl border border-line bg-white px-4 text-[17px] focus:border-violet focus:outline-none"
                   />
                   <button
@@ -278,7 +281,7 @@ export function ExercisePlayer({
               autoCapitalize="off"
               spellCheck={false}
               maxLength={500}
-              placeholder="Đáp án…"
+              placeholder={item.kind === "quantity" ? `Đáp số kèm đơn vị, ví dụ 30 ${item.units?.[0] ?? ""}` : "Đáp án…"}
               aria-label="Đáp án"
               className="h-[72px] w-full rounded-2xl border-2 border-violet bg-white px-6 text-[26px] font-bold focus:ring-4 focus:ring-violet/15 focus:outline-none"
             />
@@ -291,7 +294,7 @@ export function ExercisePlayer({
         )}
       </Card>
 
-      {!isChoice && <MathKeyboard onKey={onKey} disabled={busy} />}
+      {!isChoice && <MathKeyboard onKey={onKey} disabled={busy} units={item.units} />}
 
       <div className="flex flex-wrap items-center gap-3">
         {actions}
@@ -357,6 +360,8 @@ function ResultView({
         ? "Chưa đúng, và đã hết lượt thử"
         : "Chưa đúng rồi";
   const due = daysUntil(mastery?.due_at ?? null);
+  // The grader starts with "Chính xác!" / "Chưa đúng rồi."; the headline already says that.
+  const detail = shown.feedback.replace(/^(Chính xác!|Chưa đúng rồi\.)\s*/, "");
 
   return (
     <div className="space-y-5">
@@ -376,7 +381,7 @@ function ResultView({
         </span>
         <div className="min-w-0 flex-1">
           <div className={cn("text-lg font-extrabold", shown.correct ? "text-ok" : "text-bad")}>{headline}</div>
-          <div className="text-sm text-ink">{shown.feedback}</div>
+          {detail && <div className="text-sm text-ink">{detail}</div>}
         </div>
         <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ok">Đã kiểm tra bằng SymPy ✓</span>
       </div>

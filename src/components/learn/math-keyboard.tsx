@@ -30,7 +30,17 @@ const EXTRA: Key[] = [
 
 export type KeyPress = { insert: string } | { action: "back" | "left" | "right" };
 
-function KeyButton({ k, onKey, disabled, tone }: { k: Key; onKey: (k: KeyPress) => void; disabled?: boolean; tone: "light" | "soft" }) {
+function KeyButton({
+  k,
+  onKey,
+  disabled,
+  tone,
+}: {
+  k: Key;
+  onKey: (k: KeyPress) => void;
+  disabled?: boolean;
+  tone: "light" | "soft" | "unit";
+}) {
   return (
     <button
       type="button"
@@ -40,7 +50,7 @@ function KeyButton({ k, onKey, disabled, tone }: { k: Key; onKey: (k: KeyPress) 
       onClick={() => onKey(k.action ? { action: k.action } : { insert: k.insert ?? k.label })}
       className={cn(
         "h-12 min-w-0 flex-1 rounded-xl text-[18px] font-semibold text-ink shadow-[0_1px_0_rgba(20,18,31,0.06)] active:brightness-95 disabled:opacity-50",
-        tone === "light" ? "bg-white" : "bg-[#e9e7f2]",
+        tone === "light" ? "bg-white" : tone === "unit" ? "bg-[#ecfeff] text-[16px] text-[#0e7490]" : "bg-[#e9e7f2]",
         k.wide && "flex-[2] text-sm",
         k.action === "back" && "text-bad",
       )}
@@ -50,10 +60,29 @@ function KeyButton({ k, onKey, disabled, tone }: { k: Key; onKey: (k: KeyPress) 
   );
 }
 
-/** On-screen maths keys for tablets; the player decides which field they type into. */
-export function MathKeyboard({ onKey, disabled }: { onKey: (k: KeyPress) => void; disabled?: boolean }) {
+/** Physics answers (a number and its unit): powers of ten in school notation, then one key per unit. */
+function physicsRow(units: string[]): Key[] {
+  return [
+    { label: "×10ⁿ", insert: ".10^" },
+    { label: "/" },
+    ...units.map((u) => ({ label: u, insert: ` ${u}`, wide: u.length > 3 })),
+  ];
+}
+
+/** On-screen maths keys for tablets; the player decides which field they type into. With
+ *  `units` (physics) the last row holds unit keys instead of "vô nghiệm" / "hoặc". */
+export function MathKeyboard({
+  onKey,
+  disabled,
+  units,
+}: {
+  onKey: (k: KeyPress) => void;
+  disabled?: boolean;
+  units?: string[] | null;
+}) {
+  const extra = units?.length ? physicsRow(units) : EXTRA;
   return (
-    <div className="rounded-[20px] bg-[#f1f0f6] p-4" aria-label="Bàn phím toán">
+    <div className="rounded-[20px] bg-[#f1f0f6] p-4" aria-label={units?.length ? "Bàn phím số và đơn vị" : "Bàn phím toán"}>
       <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
         <div className="grid gap-2">
           {NUMBERS.map((row, i) => (
@@ -75,8 +104,8 @@ export function MathKeyboard({ onKey, disabled }: { onKey: (k: KeyPress) => void
         </div>
       </div>
       <div className="mt-2 flex gap-2 sm:mt-3">
-        {EXTRA.map((k) => (
-          <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="soft" />
+        {extra.map((k) => (
+          <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone={units?.length && k.insert?.startsWith(" ") ? "unit" : "soft"} />
         ))}
       </div>
     </div>

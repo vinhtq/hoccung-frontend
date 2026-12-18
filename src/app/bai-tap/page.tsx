@@ -7,7 +7,16 @@ import { HomeworkStatus } from "@/components/learn/homework-status";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
-import { api, errorText, type HomeworkDetail, type HomeworkSummary, subjectById } from "@/lib/api";
+import { usePracticeSubject } from "@/components/learn/subject-tabs";
+import {
+  api,
+  errorText,
+  type HomeworkDetail,
+  type HomeworkSummary,
+  PRACTICE_SUBJECTS,
+  type Subject,
+  subjectById,
+} from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useLearner } from "@/lib/use-learner";
 
@@ -39,6 +48,7 @@ export default function HomeworkList() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<HomeworkDetail | null>(null);
   const [count, setCount] = useState(10);
+  const { subject, setSubject } = usePracticeSubject();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,7 +72,7 @@ export default function HomeworkList() {
     setBusy(true);
     setError(null);
     try {
-      const hw = await api.createHomework({ count });
+      const hw = await api.createHomework({ count, subject });
       router.push(`/bai-tap/${hw.id}`);
     } catch (e) {
       setError(errorText(e));
@@ -88,6 +98,18 @@ export default function HomeworkList() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <select
+              value={subject}
+              onChange={(e) => setSubject(e.target.value as Subject)}
+              className="h-9 rounded-full border border-line bg-white px-3 text-sm"
+              aria-label="Môn"
+            >
+              {PRACTICE_SUBJECTS.map((id) => (
+                <option key={id} value={id}>
+                  {subjectById(id).name}
+                </option>
+              ))}
+            </select>
             <select
               value={count}
               onChange={(e) => setCount(Number(e.target.value))}

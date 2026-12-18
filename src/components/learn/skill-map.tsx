@@ -60,7 +60,7 @@ export function NextSteps({
 }
 
 /**
- * The maths skill map, one row per grade, the learner's grade first. Each skill is a tile
+ * A subject's skill map, one row per grade, the learner's grade first. Each skill is a tile
  * coloured by level; tap it for its prerequisites. Folded until asked for: grades above the
  * learner's, and lower grades more than two below that the learner hasn't practised.
  */
@@ -78,9 +78,9 @@ export function SkillMap({
   const byCode = new Map(progress.skills.map((s) => [s.code, s]));
   const grades = [...new Set(progress.skills.map((s) => s.grade))].sort((a, b) => b - a);
   const practised = new Set(progress.skills.filter((s) => s.level !== "new").map((s) => s.grade));
-  const visible = showAll
-    ? grades
-    : grades.filter((g) => g <= progress.grade && (g >= progress.grade - 2 || practised.has(g)));
+  const near = grades.filter((g) => g <= progress.grade && (g >= progress.grade - 2 || practised.has(g)));
+  // A subject that starts above the learner's grade (physics from lớp 6): show its first grade.
+  const visible = showAll ? grades : near.length ? near : grades.slice(-1);
 
   return (
     <div className="space-y-5">

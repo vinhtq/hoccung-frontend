@@ -7,9 +7,10 @@ import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/app-header";
 import { RichText } from "@/components/chat/rich-text";
 import { LevelBar, NextSteps, SkillMap } from "@/components/learn/skill-map";
+import { SubjectTabs } from "@/components/learn/subject-tabs";
 import { Button } from "@/components/ui/button";
 import { Card, Label, Notice } from "@/components/ui/card";
-import { api, errorText, LEVEL_STYLE, type Progress, type Report } from "@/lib/api";
+import { api, errorText, LEVEL_STYLE, type Progress, type Report, type Subject, subjectById } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMe } from "@/lib/use-me";
 
@@ -25,18 +26,20 @@ export default function ChildReportPage() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState<string>("");
+  const [subject, setSubject] = useState<Subject>("math");
 
   useEffect(() => {
     if (!me) return;
     setError(null);
-    Promise.all([api.childReport(id, days), api.childProgress(id)]).then(
+    setFocus("");
+    Promise.all([api.childReport(id, days, subject), api.childProgress(id, subject)]).then(
       ([r, p]) => {
         setReport(r);
         setProgress(p);
       },
       (e) => setError(errorText(e)),
     );
-  }, [me, id, days]);
+  }, [me, id, days, subject]);
 
   if (!me) return <div className="min-h-dvh" />;
   const child = me.profiles.find((p) => p.id === id);
@@ -104,25 +107,47 @@ export default function ChildReportPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr className="border-t border-line">
-                    <td className="px-6 py-3 font-bold">Toán</td>
-                    <td className="px-3 py-3">{duration(report.time_minutes)}</td>
-                    <td className="px-3 py-3">
-                      {report.questions} <span className="text-sub">({report.answers} lần trả lời)</span>
-                    </td>
-                    <td className="px-3 py-3 font-semibold">{pct(report.accuracy)}</td>
-                    <td className="px-6 py-3 text-sub">
-                      {report.skills_practiced.slice(0, 3).map((s) => s.name).join(", ") || "–"}
-                      {report.skills_practiced.length > 3 && ` +${report.skills_practiced.length - 3}`}
-                    </td>
-                  </tr>
+                  {report.subjects.length === 0 && (
+                    <tr className="border-t border-line">
+                      <td colSpan={5} className="px-6 py-3 text-sub">
+                        Chưa có câu luyện tập nào trong {report.period.days} ngày qua.
+                      </td>
+                    </tr>
+                  )}
+                  {report.subjects.map((line) => (
+                    <tr key={line.subject} className="border-t border-line">
+                      <td className="px-6 py-3 font-bold" style={{ color: subjectById(line.subject).color }}>
+                        {subjectById(line.subject).name}
+                      </td>
+                      <td className="px-3 py-3">{duration(line.time_minutes)}</td>
+                      <td className="px-3 py-3">
+                        {line.questions} <span className="text-sub">({line.answers} lần trả lời)</span>
+                      </td>
+                      <td className="px-3 py-3 font-semibold">{pct(line.accuracy)}</td>
+                      <td className="px-6 py-3 text-sub">
+                        {line.subject === subject && report.skills_practiced.length
+                          ? report.skills_practiced
+                              .slice(0, 3)
+                              .map((s) => s.name)
+                              .join(", ") +
+                            (report.skills_practiced.length > 3 ? ` +${report.skills_practiced.length - 3}` : "")
+                          : `${line.skills} kỹ năng`}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </Card>
 
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <h2 className="text-lg font-extrabold">Chi tiết theo môn</h2>
+              <SubjectTabs value={subject} onChange={setSubject} />
+            </div>
+
             {!report.ready && (
               <Notice tone="info" className="mt-5">
-                Chưa đủ dữ liệu để nhận xét: cần ít nhất 5 câu trong {report.period.days} ngày. Giao một bài tập ngắn để
+                Chưa đủ dữ liệu để nhận xét môn {subjectById(subject).name}: cần ít nhất 5 câu trong{" "}
+                {report.period.days} ngày. Giao một bài tập ngắn để
                 Học cùng hiểu con hơn nhé.
               </Notice>
             )}
@@ -206,6 +231,7 @@ export default function ChildReportPage() {
 
             <AssignHomework
               profileId={id}
+              subject={subject}
               name={child?.display_name ?? "con"}
               skills={progress?.skills.map((s) => ({ code: s.code, name: `Lớp ${s.grade} · ${s.name}` })) ?? []}
               focus={focus}
@@ -215,7 +241,7 @@ export default function ChildReportPage() {
 
             {progress && (
               <Card className="mt-6 p-6">
-                <h2 className="mb-4 font-extrabold">Bản đồ kỹ năng Toán</h2>
+                <h2 className="mb-4 font-extrabold">Bản đồ kỹ năng {subjectById(subject).name}</h2>
                 <LevelBar levels={progress.levels} />
                 <div className="mt-6">
                   <SkillMap progress={progress} onPick={setFocus} pickLabel="Giao bài về kỹ năng này" />
@@ -241,6 +267,7 @@ function duration(minutes: number) {
 
 function AssignHomework({
   profileId,
+  subject,
   name,
   skills,
   focus,
@@ -248,6 +275,7 @@ function AssignHomework({
   counts,
 }: {
   profileId: string;
+  subject: Subject;
   name: string;
   skills: { code: string; name: string }[];
   focus: string;
@@ -268,7 +296,7 @@ function AssignHomework({
     setBusy(true);
     setMsg(null);
     try {
-      const hw = await api.assignHomework(profileId, { count, skill: focus || null, due_in_days: due });
+      const hw = await api.assignHomework(profileId, { subject, count, skill: focus || null, due_in_days: due });
       setMsg({ tone: "ok", text: `Đã giao «${hw.title}» (${hw.total} câu). ${name} sẽ thấy bài trong mục Bài tập.` });
     } catch (err) {
       setMsg({ tone: "bad", text: errorText(err) });
@@ -280,7 +308,9 @@ function AssignHomework({
   return (
     <Card id="giao-bai" className="mt-6 p-6">
       <div className="flex flex-wrap items-baseline gap-3">
-        <h2 className="flex-1 font-extrabold">Giao bài tập cho {name}</h2>
+        <h2 className="flex-1 font-extrabold">
+          Giao bài {subjectById(subject).name} cho {name}
+        </h2>
         <span className="text-sm text-sub">
           Đang làm {counts.open} · quá hạn {counts.overdue} · đã xong {counts.done}
         </span>

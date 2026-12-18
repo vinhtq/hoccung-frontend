@@ -1,40 +1,47 @@
 "use client";
 
+import { Maximize2, Minimize2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ExercisePlayer } from "@/components/learn/exercise-player";
 import { LearnerHeader } from "@/components/learn/learner-header";
+import { SubjectTabs, usePracticeSubject } from "@/components/learn/subject-tabs";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/card";
-import { api, errorText, type Item } from "@/lib/api";
+import { api, errorText, type Item, subjectById } from "@/lib/api";
+import { cn } from "@/lib/cn";
+import { useClock } from "@/lib/use-clock";
+import { useFocusMode } from "@/lib/use-focus-mode";
 import { useLearner } from "@/lib/use-learner";
 
 // Luyện tập: one question at a time, picked from the learner's skill map (or one skill when
-// opened from "Tiến độ" with ?skill=). Graded by SymPy, so it never uses AI turns.
+// opened from "Tiến độ" with ?skill=), in the chosen subject (Toán, Vật lí). Graded by SymPy / Pint,
+// so it never uses AI turns.
 export default function PracticePage() {
   const { profile } = useLearner();
   const [skill, setSkill] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
   const [item, setItem] = useState<Item | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [count, setCount] = useState({ done: 0, right: 0 });
+  const { focus, enter, leave } = useFocusMode();
+  const clock = useClock();
+  const { subject, setSubject, ready } = usePracticeSubject();
 
   useEffect(() => {
     setSkill(new URLSearchParams(window.location.search).get("skill"));
-    setReady(true);
   }, []);
 
   const next = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setItem(await api.nextItem(skill));
+      setItem(await api.nextItem(skill, subject));
     } catch (e) {
       setError(errorText(e));
     } finally {
       setLoading(false);
     }
-  }, [skill]);
+  }, [skill, subject]);
 
   useEffect(() => {
     if (profile && ready) void next();
@@ -44,10 +51,33 @@ export default function PracticePage() {
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <LearnerHeader profile={profile} />
-      <main className="mx-auto w-full max-w-[820px] flex-1 px-5 py-8">
-        <div className="mb-5 flex flex-wrap items-center gap-3">
-          <h1 className="text-[26px] font-extrabold">Luyện tập Toán</h1>
+      {focus ? (
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line bg-white px-5">
+          <span className="font-extrabold">Đang tập trung</span>
+          {item && <span className="hidden truncate text-sm text-sub sm:inline">· {item.skill_name}</span>}
+          <div className="flex-1" />
+          <span className="text-sm font-semibold text-sub tabular-nums">
+            {count.done > 0 && <>Đúng {count.right}/{count.done} · </>}⏱ {clock}
+          </span>
+          <Button variant="secondary" size="sm" onClick={leave}>
+            <Minimize2 className="mr-1.5 h-4 w-4" /> Thoát
+          </Button>
+        </header>
+      ) : (
+        <LearnerHeader profile={profile} />
+      )}
+      <main className={cn("mx-auto w-full flex-1 px-5", focus ? "max-w-[1000px] py-6" : "max-w-[820px] py-8")}>
+        <div className={cn("mb-5 flex flex-wrap items-center gap-3", focus && "hidden")}>
+          <h1 className="text-[26px] font-extrabold">Luyện tập {subjectById(subject).name}</h1>
+          <SubjectTabs
+            value={subject}
+            onChange={(s) => {
+              setSubject(s);
+              setSkill(null);
+              setItem(null);
+              setCount({ done: 0, right: 0 });
+            }}
+          />
           {skill && item && (
             <span className="rounded-full bg-violet-50 px-3 py-1 text-sm font-semibold text-violet">
               Chỉ luyện: {item.skill_name}
@@ -58,7 +88,7 @@ export default function PracticePage() {
               variant="ghost"
               size="sm"
               onClick={() => {
-                window.history.replaceState(null, "", "/luyen-tap");
+                window.history.replaceState(null, "", `/luyen-tap?subject=${subject}`);
                 setSkill(null);
               }}
             >
@@ -71,8 +101,11 @@ export default function PracticePage() {
               Phiên này: đúng {count.right}/{count.done} câu
             </span>
           )}
+          <Button variant="secondary" size="sm" onClick={enter} title="Ẩn menu, toàn màn hình">
+            <Maximize2 className="mr-1.5 h-4 w-4" /> Tập trung
+          </Button>
         </div>
-        <p className="mb-6 text-sm text-sub">
+        <p className={cn("mb-6 text-sm text-sub", focus && "hidden")}>
           Luyện tập không dùng lượt hỏi AI. Học cùng chọn câu theo chỗ bạn còn yếu, bài đang học và bài cần ôn lại.
         </p>
 

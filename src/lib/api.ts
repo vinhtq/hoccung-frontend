@@ -80,10 +80,12 @@ export type Item = {
   subject: Subject;
   skill: string;
   skill_name: string;
-  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice";
+  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice" | "quantity";
   prompt: string;
   choices: string[] | null;
   answer_format: string | null;
+  /** physics: unit buttons for the keyboard (the key's unit first) */
+  units?: string[] | null;
   steps: boolean;
   difficulty: number;
   reason?: PickReason;
@@ -120,7 +122,14 @@ export type HomeworkSummary = {
 
 export type HomeworkDetail = HomeworkSummary & { items: Item[] };
 
-export type SkillInfo = { code: string; subject: Subject; grade: number; name: string; prereqs: string[] };
+export type SkillInfo = {
+  code: string;
+  subject: Subject;
+  grade: number;
+  name: string;
+  prereqs: string[];
+  math_basis?: string[];
+};
 
 export type SkillProgress = SkillInfo & Mastery;
 
@@ -134,9 +143,22 @@ export type Progress = {
 
 export type ReportSkill = Mastery & { name: string; questions: number; accuracy: number };
 
+export type SubjectLine = {
+  subject: Subject;
+  questions: number;
+  answers: number;
+  accuracy: number | null;
+  time_minutes: number;
+  skills: number;
+};
+
 export type Report = {
   profile: { id: string; display_name: string };
   period: { from: string; to: string; days: number };
+  /** the subject the skill details below are about */
+  subject: Subject;
+  /** one line per subject practised in the period */
+  subjects: SubjectLine[];
   ready: boolean;
   questions: number;
   answers: number;
@@ -153,7 +175,7 @@ export type Report = {
   homework: { open: number; overdue: number; done: number };
 };
 
-export type HomeworkIn = { count?: number; skill?: string | null; due_in_days?: number; title?: string | null };
+export type HomeworkIn = { subject?: Subject; count?: number; skill?: string | null; due_in_days?: number; title?: string | null };
 
 export type StreamEvent =
   | { type: "start"; user_message_id: string; tier: "full" | "saver" }
@@ -210,8 +232,10 @@ export const api = {
   createConversation: (subject: Subject) => post<Conversation>("/conversations", { subject }),
   reportWrong: (messageId: string) => post<{ ok: boolean }>(`/messages/${messageId}/report`),
   // practice and homework (SymPy-graded, no AI turns)
-  skills: () => request<{ subject: Subject; skills: SkillInfo[] }>("/learning/skills"),
-  nextItem: (skill?: string | null) => post<Item & { reason: PickReason }>("/practice/next", { skill: skill ?? null }),
+  skills: (subject: Subject = "math") =>
+    request<{ subject: Subject; skills: SkillInfo[] }>(`/learning/skills?subject=${subject}`),
+  nextItem: (skill?: string | null, subject: Subject = "math") =>
+    post<Item & { reason: PickReason }>("/practice/next", { skill: skill ?? null, subject }),
   answer: (itemId: string, body: { answer: string; steps?: string[]; homework_id?: string | null; time_ms?: number }) =>
     post<AttemptResult>(`/items/${itemId}/attempts`, body),
   askTutor: (itemId: string) => post<Conversation>(`/items/${itemId}/ask`),
@@ -219,10 +243,12 @@ export const api = {
   homework: () => request<HomeworkSummary[]>("/homework"),
   homeworkDetail: (id: string) => request<HomeworkDetail>(`/homework/${id}`),
   createHomework: (body: HomeworkIn) => post<HomeworkDetail>("/homework", body),
-  progress: () => request<Progress>("/learning/progress"),
+  progress: (subject: Subject = "math") => request<Progress>(`/learning/progress?subject=${subject}`),
   // parent area (no learner active on this device)
-  childProgress: (profileId: string) => request<Progress>(`/parent/profiles/${profileId}/progress`),
-  childReport: (profileId: string, days = 7) => request<Report>(`/parent/profiles/${profileId}/report?days=${days}`),
+  childProgress: (profileId: string, subject: Subject = "math") =>
+    request<Progress>(`/parent/profiles/${profileId}/progress?subject=${subject}`),
+  childReport: (profileId: string, days = 7, subject: Subject = "math") =>
+    request<Report>(`/parent/profiles/${profileId}/report?days=${days}&subject=${subject}`),
   assignHomework: (profileId: string, body: HomeworkIn) =>
     post<HomeworkSummary & { profile_id: string }>(`/parent/profiles/${profileId}/homework`, body),
   adminOverview: () =>
@@ -278,7 +304,7 @@ export async function streamMessage(
 
 export const SUBJECTS: { id: Subject; name: string; hint: string; color: string; bg: string; icon: string }[] = [
   { id: "math", name: "Toán", hint: "Đại số, hình học, giải tích", color: "#4F46E5", bg: "#EEF2FF", icon: "∑" },
-  { id: "physics", name: "Vật lý", hint: "Chuyển động, điện, sóng", color: "#0E7490", bg: "#ECFEFF", icon: "⚡" },
+  { id: "physics", name: "Vật lí", hint: "Chuyển động, điện, sóng", color: "#0E7490", bg: "#ECFEFF", icon: "⚡" },
   { id: "chemistry", name: "Hóa học", hint: "Phương trình, mol, cấu tạo", color: "#15803D", bg: "#F0FDF4", icon: "⚗" },
   { id: "english", name: "Tiếng Anh", hint: "Ngữ pháp, từ vựng, viết", color: "#C2410C", bg: "#FFF7ED", icon: "Aa" },
   { id: "literature", name: "Ngữ văn", hint: "Đọc hiểu, viết, nghị luận", color: "#BE123C", bg: "#FFF1F2", icon: "✎" },
@@ -300,6 +326,9 @@ export const LEVEL_STYLE: Record<Level, { name: string; color: string; bg: strin
 
 export const subjectById = (id: Subject) => SUBJECTS.find((s) => s.id === id)!;
 
+/** Subjects with a practice pack (questions graded by the backend). Chat works for all of them. */
+export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics"];
+
 export const ERROR_TEXT: Record<string, string> = {
   not_logged_in: "Bạn cần đăng nhập lại.",
   session_expired: "Phiên đăng nhập đã hết hạn. Đăng nhập lại nhé.",
@@ -316,7 +345,7 @@ export const ERROR_TEXT: Record<string, string> = {
   homework_not_found: "Không tìm thấy bài tập này.",
   homework_item_not_found: "Câu này không thuộc bài tập đang làm.",
   skill_not_found: "Không tìm thấy kỹ năng này.",
-  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có môn Toán.",
+  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán và Vật lí.",
   parent_area_only: "Phần này dành cho phụ huynh. Bấm «Đổi người học» để về khu phụ huynh.",
   profile_not_found: "Không tìm thấy hồ sơ này.",
 };

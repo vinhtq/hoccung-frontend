@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Maximize2, Minimize2, X } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -8,6 +8,8 @@ import { ExercisePlayer } from "@/components/learn/exercise-player";
 import { Notice } from "@/components/ui/card";
 import { api, errorText, type HomeworkDetail, type ItemState } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { useClock } from "@/lib/use-clock";
+import { useFullscreen } from "@/lib/use-focus-mode";
 import { useLearner } from "@/lib/use-learner";
 
 const EMPTY: ItemState = { tries: 0, solved: false, done: false, reveal: false };
@@ -22,17 +24,6 @@ function dueText(iso: string) {
   return `Hạn ${due.toLocaleDateString("vi-VN")}`;
 }
 
-function useClock() {
-  const [start] = useState(() => Date.now());
-  const [now, setNow] = useState(start);
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const s = Math.floor((now - start) / 1000);
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
-
 // Bài tập · làm bài (Penpot "Làm bài · Biểu thức toán"): a focused page with no app menu — ✕ back to
 // the list, the set's title and due time, one segment per question, "Câu x / n" and a timer.
 export default function HomeworkPage() {
@@ -42,6 +33,7 @@ export default function HomeworkPage() {
   const [current, setCurrent] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const clock = useClock();
+  const fullscreen = useFullscreen();
 
   useEffect(() => {
     if (!profile) return;
@@ -116,6 +108,16 @@ export default function HomeworkPage() {
           </div>
         )}
         <span className="text-sm font-bold text-sub tabular-nums">⏱ {clock}</span>
+        {fullscreen.available && (
+          <button
+            onClick={fullscreen.toggle}
+            aria-label={fullscreen.on ? "Thoát toàn màn hình" : "Toàn màn hình"}
+            title={fullscreen.on ? "Thoát toàn màn hình" : "Toàn màn hình"}
+            className="grid h-10 w-10 place-items-center rounded-full hover:bg-bg"
+          >
+            {fullscreen.on ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
+          </button>
+        )}
       </header>
 
       <main className="mx-auto w-full max-w-[1000px] flex-1 px-5 py-8">
