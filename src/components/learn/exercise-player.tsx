@@ -7,7 +7,7 @@ import { RichText } from "@/components/chat/rich-text";
 import { applyKey, type KeyPress, MathKeyboard } from "@/components/learn/math-keyboard";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
-import { type AttemptResult, api, errorText, type Item, type Mastery, REASON_TEXT, type Solution } from "@/lib/api";
+import { type AttemptResult, api, errorText, type Item, type Mastery, type Passage, REASON_TEXT, type Solution } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 const MAX_TRIES = 3;
@@ -20,7 +20,35 @@ const KIND_LABEL: Record<Item["kind"], string> = {
   inequality: "Bất phương trình",
   choice: "Chọn đáp án",
   quantity: "Tính đại lượng",
+  text: "Điền từ",
 };
+
+const ORIGIN_TEXT: Record<Passage["origin"], string> = {
+  bien_soan: "Học cùng biên soạn",
+  dan_gian: "Dân gian",
+  van_ban_goc: "Trích văn bản",
+};
+
+/** Ngữ văn: the text the question is about, above the question. Poems keep their line breaks. */
+function PassageCard({ passage }: { passage: Passage }) {
+  return (
+    <div className="mb-6 rounded-2xl border border-line bg-bg px-5 py-4">
+      <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm">
+        <span className="font-bold">{passage.title}</span>
+        {passage.author && <span className="text-sub">· {passage.author}</span>}
+        <span className="text-xs text-sub">({ORIGIN_TEXT[passage.origin]})</span>
+      </div>
+      <div
+        className={cn(
+          "max-h-[45vh] overflow-y-auto text-[17px] leading-relaxed whitespace-pre-line",
+          passage.form === "poem" && "italic",
+        )}
+      >
+        {passage.text}
+      </div>
+    </div>
+  );
+}
 
 type Graded = Extract<AttemptResult, { status: "graded" }>;
 type Shown = { correct: boolean; feedback: string; errorStep: number | null; answer: string; steps: string[] };
@@ -80,6 +108,9 @@ export function ExercisePlayer({
   }, [item.id, view]);
 
   const isChoice = item.kind === "choice";
+  const isText = item.kind === "text";
+  // Ngữ văn options are words or sentences: one per row, full width.
+  const longChoices = isChoice && (item.subject === "literature" || (item.choices ?? []).some((c) => c.length > 14));
   const values = [answer, ...steps];
   const setValue = (i: number, v: string) =>
     i === 0 ? setAnswer(v) : setSteps((s) => s.map((x, j) => (j === i - 1 ? v : x)));
@@ -206,23 +237,38 @@ export function ExercisePlayer({
     <div className="space-y-5">
       <Card className="p-6 sm:p-8">
         {chips}
+        {item.passage && <PassageCard passage={item.passage} />}
         <div className="text-[22px] leading-relaxed font-bold">
           <RichText text={item.prompt} />
         </div>
         {item.answer_format && !isChoice && <p className="mt-4 text-sm text-sub">Gợi ý định dạng: {item.answer_format}</p>}
 
         {isChoice ? (
-          <div className="mt-6 flex flex-wrap gap-3">
-            {(item.choices ?? []).map((c, i) => (
-              <button
-                key={c}
-                disabled={busy || done}
-                onClick={() => void submit(String(i))}
-                className="h-14 min-w-20 rounded-2xl border-2 border-line bg-white px-5 text-xl font-bold hover:border-violet disabled:opacity-60"
-              >
-                {c}
-              </button>
-            ))}
+          <div className={cn("mt-6 gap-3", longChoices ? "grid" : "flex flex-wrap")}>
+            {(item.choices ?? []).map((c, i) =>
+              longChoices ? (
+                <button
+                  key={c}
+                  disabled={busy || done}
+                  onClick={() => void submit(String(i))}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-2xl border-2 border-line bg-white px-5 py-3 text-left text-[17px] font-semibold hover:border-violet disabled:opacity-60"
+                >
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-bg text-sm font-bold text-violet">
+                    {"ABCDEF"[i]}
+                  </span>
+                  {c}
+                </button>
+              ) : (
+                <button
+                  key={c}
+                  disabled={busy || done}
+                  onClick={() => void submit(String(i))}
+                  className="h-14 min-w-20 rounded-2xl border-2 border-line bg-white px-5 text-xl font-bold hover:border-violet disabled:opacity-60"
+                >
+                  {c}
+                </button>
+              ),
+            )}
           </div>
         ) : (
           <form
@@ -280,8 +326,14 @@ export function ExercisePlayer({
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
-              maxLength={500}
-              placeholder={item.kind === "quantity" ? `Đáp số kèm đơn vị, ví dụ 30 ${item.units?.[0] ?? ""}` : "Đáp án…"}
+              maxLength={isText ? 120 : 500}
+              placeholder={
+                item.kind === "quantity"
+                  ? `Đáp số kèm đơn vị, ví dụ 30 ${item.units?.[0] ?? ""}`
+                  : isText
+                    ? "Gõ từ hoặc cụm từ, có dấu…"
+                    : "Đáp án…"
+              }
               aria-label="Đáp án"
               className="h-[72px] w-full rounded-2xl border-2 border-violet bg-white px-6 text-[26px] font-bold focus:ring-4 focus:ring-violet/15 focus:outline-none"
             />
@@ -294,7 +346,7 @@ export function ExercisePlayer({
         )}
       </Card>
 
-      {!isChoice && <MathKeyboard onKey={onKey} disabled={busy} units={item.units} />}
+      {!isChoice && !isText && <MathKeyboard onKey={onKey} disabled={busy} units={item.units} />}
 
       <div className="flex flex-wrap items-center gap-3">
         {actions}
@@ -360,6 +412,9 @@ function ResultView({
         ? "Chưa đúng, và đã hết lượt thử"
         : "Chưa đúng rồi";
   const due = daysUntil(mastery?.due_at ?? null);
+  // Ngữ văn keys are words, checked against the answer list (not maths, not SymPy).
+  const words = item.subject === "literature";
+  const checked = words ? "Đã đối chiếu đáp án" : "Đã kiểm tra bằng SymPy";
   // The grader starts with "Chính xác!" / "Chưa đúng rồi."; the headline already says that.
   const detail = shown.feedback.replace(/^(Chính xác!|Chưa đúng rồi\.)\s*/, "");
 
@@ -383,7 +438,7 @@ function ResultView({
           <div className={cn("text-lg font-extrabold", shown.correct ? "text-ok" : "text-bad")}>{headline}</div>
           {detail && <div className="text-sm text-ink">{detail}</div>}
         </div>
-        <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ok">Đã kiểm tra bằng SymPy ✓</span>
+        <span className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-ok">{checked} ✓</span>
       </div>
 
       <div className="grid gap-5 md:grid-cols-2">
@@ -407,16 +462,24 @@ function ResultView({
             );
           })}
           <Row n={shown.steps.length + 2} tone={shown.correct ? "ok" : "bad"} label={shown.correct ? "Kết quả" : "Kết quả (chưa đúng)"}>
-            <span className="font-mono">{shown.answer}</span>
+            <span className={words ? "font-semibold" : "font-mono"}>{shown.answer}</span>
           </Row>
         </Card>
 
         <Card className="p-5">
           <div className="mb-3 font-bold">Đáp án đúng</div>
           {solution?.tex ? (
-            <Row n={1} tone="ok" label="Đã kiểm tra bằng SymPy">
-              <RichText text={`$${solution.tex}$`} />
-            </Row>
+            <>
+              <Row n={1} tone="ok" label={checked}>
+                {words ? <span className="font-semibold">{solution.tex}</span> : <RichText text={`$${solution.tex}$`} />}
+              </Row>
+              {solution.explain && (
+                <p className="mt-3 rounded-xl bg-bg px-4 py-3 text-[15px] leading-relaxed">
+                  <span className="font-bold">Vì sao: </span>
+                  {solution.explain}
+                </p>
+              )}
+            </>
           ) : (
             <p className="rounded-xl bg-bg px-4 py-4 text-sm text-sub">
               {homework

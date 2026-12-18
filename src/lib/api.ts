@@ -73,19 +73,31 @@ export type ItemState = {
   last_answer?: string;
 };
 
-export type Solution = { display: string | null; tex: string | null };
+/** `explain` (Ngữ văn): why the answer is right. */
+export type Solution = { display: string | null; tex: string | null; explain?: string };
+
+/** Ngữ văn: the text a reading question is about. */
+export type Passage = {
+  title: string;
+  author: string | null;
+  /** bien_soan: written by Học cùng; dan_gian: folk; van_ban_goc: published text */
+  origin: "bien_soan" | "dan_gian" | "van_ban_goc";
+  form: "poem" | "prose";
+  text: string;
+};
 
 export type Item = {
   id: string;
   subject: Subject;
   skill: string;
   skill_name: string;
-  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice" | "quantity";
+  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice" | "quantity" | "text";
   prompt: string;
   choices: string[] | null;
   answer_format: string | null;
   /** physics, chemistry: unit buttons for the keyboard (the key's unit first) */
   units?: string[] | null;
+  passage?: Passage | null;
   steps: boolean;
   difficulty: number;
   reason?: PickReason;
@@ -327,7 +339,7 @@ export const LEVEL_STYLE: Record<Level, { name: string; color: string; bg: strin
 export const subjectById = (id: Subject) => SUBJECTS.find((s) => s.id === id)!;
 
 /** Subjects with a practice pack (questions graded by the backend). Chat works for all of them. */
-export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics", "chemistry"];
+export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics", "chemistry", "literature"];
 
 export const ERROR_TEXT: Record<string, string> = {
   not_logged_in: "Bạn cần đăng nhập lại.",
@@ -345,7 +357,7 @@ export const ERROR_TEXT: Record<string, string> = {
   homework_not_found: "Không tìm thấy bài tập này.",
   homework_item_not_found: "Câu này không thuộc bài tập đang làm.",
   skill_not_found: "Không tìm thấy kỹ năng này.",
-  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán, Vật lí và Hóa học.",
+  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán, Vật lí, Hóa học và Ngữ văn.",
   parent_area_only: "Phần này dành cho phụ huynh. Bấm «Đổi người học» để về khu phụ huynh.",
   profile_not_found: "Không tìm thấy hồ sơ này.",
 };
