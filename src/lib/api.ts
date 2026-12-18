@@ -185,6 +185,58 @@ export type Report = {
   })[];
   next_steps: Progress["next_steps"];
   homework: { open: number; overdue: number; done: number };
+  /** Ngữ văn writing in the period (the text stays with the learner) */
+  writings?: ReportWriting[];
+};
+
+/** Ngữ văn writing practice (luyện viết): one point of the published checklist. */
+export type ChecklistPoint = { id: "y" | "bo_cuc" | "dan_chung" | "dien_dat"; name: string; ask: string };
+
+export type WritingLevel = "dat" | "gan_dat" | "chua_dat";
+
+export type WritingFeedback = {
+  criteria: { id: ChecklistPoint["id"]; level: WritingLevel; comment: string; question: string }[];
+  strength: string;
+  next_step: string;
+  spelling: { wrong: string; right: string }[];
+};
+
+export type Writing = {
+  id: string;
+  task_id: string;
+  parent_id: string | null;
+  version: number;
+  word_count: number;
+  /** checks made without AI */
+  checks: { words: number; paragraphs: number; notes: string[] };
+  feedback: WritingFeedback;
+  reported_wrong: boolean;
+  created_at: string;
+  /** only when one writing is fetched */
+  text?: string;
+};
+
+export type WritingTask = {
+  id: string;
+  grades: [number, number];
+  /** doan_van: one paragraph; bai_van: mở bài, thân bài, kết bài */
+  form: "doan_van" | "bai_van";
+  type: string;
+  title: string;
+  prompt: string;
+  words: [number, number];
+  passage: Passage | null;
+  checklist: ChecklistPoint[];
+  latest: Writing | null;
+};
+
+export type ReportWriting = {
+  task_id: string;
+  title: string;
+  version: number;
+  words: number;
+  levels: { name: string; level: WritingLevel }[];
+  created_at: string;
 };
 
 export type HomeworkIn = { subject?: Subject; count?: number; skill?: string | null; due_in_days?: number; title?: string | null };
@@ -256,6 +308,14 @@ export const api = {
   homeworkDetail: (id: string) => request<HomeworkDetail>(`/homework/${id}`),
   createHomework: (body: HomeworkIn) => post<HomeworkDetail>("/homework", body),
   progress: (subject: Subject = "math") => request<Progress>(`/learning/progress?subject=${subject}`),
+  // Ngữ văn writing practice: feedback costs one AI turn, never counts toward mastery
+  writingTasks: (allGrades = false) =>
+    request<{ grade: number; tasks: WritingTask[] }>(`/writing/tasks${allGrades ? "?all_grades=true" : ""}`),
+  submitWriting: (body: { task_id: string; text: string; parent_id?: string | null }) =>
+    post<Writing & { text: string; budget: Budget }>("/writing", body),
+  writings: (taskId: string) => request<Writing[]>(`/writing?task_id=${encodeURIComponent(taskId)}`),
+  writing: (id: string) => request<Writing & { text: string }>(`/writing/${id}`),
+  reportWriting: (id: string) => post<{ ok: boolean }>(`/writing/${id}/report`),
   // parent area (no learner active on this device)
   childProgress: (profileId: string, subject: Subject = "math") =>
     request<Progress>(`/parent/profiles/${profileId}/progress?subject=${subject}`),
@@ -360,6 +420,11 @@ export const ERROR_TEXT: Record<string, string> = {
   subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán, Vật lí, Hóa học và Ngữ văn.",
   parent_area_only: "Phần này dành cho phụ huynh. Bấm «Đổi người học» để về khu phụ huynh.",
   profile_not_found: "Không tìm thấy hồ sơ này.",
+  writing_too_short: "Bài còn ngắn quá để nhận xét. Bạn viết thêm rồi gửi lại nhé (chưa tốn lượt nào).",
+  writing_unchanged: "Bài sửa chưa có gì khác bản trước. Bạn sửa theo gợi ý rồi gửi lại nhé.",
+  writing_task_not_found: "Không tìm thấy đề viết này.",
+  writing_task_mismatch: "Bản sửa phải cùng đề với bản trước.",
+  writing_not_found: "Không tìm thấy bài viết này.",
 };
 
 export const errorText = (e: unknown) =>

@@ -1,6 +1,7 @@
 "use client";
 
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, Minimize2, PenLine } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ExercisePlayer } from "@/components/learn/exercise-player";
 import { LearnerHeader } from "@/components/learn/learner-header";
@@ -96,6 +97,14 @@ export default function PracticePage() {
             </Button>
           )}
           <div className="flex-1" />
+          {subject === "literature" && (
+            <Link
+              href="/luyen-viet"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-violet-50 px-4 text-sm font-semibold text-violet hover:bg-violet/15"
+            >
+              <PenLine className="h-4 w-4" /> Luyện viết
+            </Link>
+          )}
           {count.done > 0 && (
             <span className="text-sm text-sub">
               Phiên này: đúng {count.right}/{count.done} câu

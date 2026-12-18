@@ -13,6 +13,7 @@ import { Card, Label, Notice } from "@/components/ui/card";
 import { api, errorText, LEVEL_STYLE, type Progress, type Report, type Subject, subjectById } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMe } from "@/lib/use-me";
+import { LEVEL } from "@/lib/writing";
 
 const pct = (x: number | null) => (x === null ? "–" : `${Math.round(x * 100)}%`);
 
@@ -227,6 +228,31 @@ export default function ChildReportPage() {
                   </div>
                 </Card>
               </div>
+            )}
+
+            {subject === "literature" && report.writings && report.writings.length > 0 && (
+              <Card className="mt-6 p-6">
+                <h2 className="mb-1 font-extrabold">Luyện viết</h2>
+                <p className="mb-4 text-sm text-sub">
+                  Bài viết của {child?.display_name ?? "con"} và nhận xét của Học cùng theo 4 điểm. Bài viết là của con
+                  nên không hiện ở đây; nhận xét do AI đưa ra, không phải điểm số.
+                </p>
+                <div className="space-y-2">
+                  {report.writings.map((w) => (
+                    <div key={`${w.task_id}-${w.version}`} className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="font-semibold">{w.title}</span>
+                      <span className="text-sub">
+                        · bản {w.version} · {w.words} chữ ·
+                      </span>
+                      {w.levels.map((l) => (
+                        <span key={l.name} className={cn("rounded-full px-2 py-0.5 text-xs font-bold", LEVEL[l.level].cls)}>
+                          {LEVEL[l.level].mark} {l.name}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </Card>
             )}
 
             <AssignHomework

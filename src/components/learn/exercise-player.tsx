@@ -30,7 +30,7 @@ const ORIGIN_TEXT: Record<Passage["origin"], string> = {
 };
 
 /** Ngữ văn: the text the question is about, above the question. Poems keep their line breaks. */
-function PassageCard({ passage }: { passage: Passage }) {
+export function PassageCard({ passage }: { passage: Passage }) {
   return (
     <div className="mb-6 rounded-2xl border border-line bg-bg px-5 py-4">
       <div className="mb-2 flex flex-wrap items-baseline gap-x-2 text-sm">
