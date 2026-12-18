@@ -14,7 +14,7 @@ import { useFocusMode } from "@/lib/use-focus-mode";
 import { useLearner } from "@/lib/use-learner";
 
 // Luyện tập: one question at a time, picked from the learner's skill map (or one skill when
-// opened from "Tiến độ" with ?skill=), in the chosen subject (Toán, Vật lí). Graded by SymPy / Pint,
+// opened from "Tiến độ" with ?skill=), in the chosen subject (Toán, Vật lí, Hóa học). Graded by SymPy / Pint,
 // so it never uses AI turns.
 export default function PracticePage() {
   const { profile } = useLearner();

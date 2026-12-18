@@ -84,7 +84,7 @@ export type Item = {
   prompt: string;
   choices: string[] | null;
   answer_format: string | null;
-  /** physics: unit buttons for the keyboard (the key's unit first) */
+  /** physics, chemistry: unit buttons for the keyboard (the key's unit first) */
   units?: string[] | null;
   steps: boolean;
   difficulty: number;
@@ -327,7 +327,7 @@ export const LEVEL_STYLE: Record<Level, { name: string; color: string; bg: strin
 export const subjectById = (id: Subject) => SUBJECTS.find((s) => s.id === id)!;
 
 /** Subjects with a practice pack (questions graded by the backend). Chat works for all of them. */
-export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics"];
+export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics", "chemistry"];
 
 export const ERROR_TEXT: Record<string, string> = {
   not_logged_in: "Bạn cần đăng nhập lại.",
@@ -345,7 +345,7 @@ export const ERROR_TEXT: Record<string, string> = {
   homework_not_found: "Không tìm thấy bài tập này.",
   homework_item_not_found: "Câu này không thuộc bài tập đang làm.",
   skill_not_found: "Không tìm thấy kỹ năng này.",
-  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán và Vật lí.",
+  subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán, Vật lí và Hóa học.",
   parent_area_only: "Phần này dành cho phụ huynh. Bấm «Đổi người học» để về khu phụ huynh.",
   profile_not_found: "Không tìm thấy hồ sơ này.",
 };

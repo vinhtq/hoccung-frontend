@@ -60,7 +60,7 @@ function KeyButton({
   );
 }
 
-/** Physics answers (a number and its unit): powers of ten in school notation, then one key per unit. */
+/** Physics and chemistry answers (a number and its unit): powers of ten in school notation, then one key per unit. */
 function physicsRow(units: string[]): Key[] {
   return [
     { label: "×10ⁿ", insert: ".10^" },
@@ -70,7 +70,7 @@ function physicsRow(units: string[]): Key[] {
 }
 
 /** On-screen maths keys for tablets; the player decides which field they type into. With
- *  `units` (physics) the last row holds unit keys instead of "vô nghiệm" / "hoặc". */
+ *  `units` (physics, chemistry) the last row holds unit keys instead of "vô nghiệm" / "hoặc". */
 export function MathKeyboard({
   onKey,
   disabled,
