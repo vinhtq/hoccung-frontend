@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/chat/rich-text";
 import { LearnerHeader } from "@/components/learn/learner-header";
+import { Mascot, type Mood, preloadMascot } from "@/components/mascot";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/card";
 import {
@@ -35,6 +36,27 @@ export default function LearnPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  // The character beside the composer: waves when a session opens, thinks while the answer is
+  // on its way, talks while it streams in, dozes off after 2 idle minutes or when out of turns.
+  const [mood, setMood] = useState<Mood>("idle");
+  const [cue, setCue] = useState(0);
+  const act = useCallback((m: Mood) => {
+    setMood(m);
+    setCue((c) => c + 1);
+  }, []);
+  const asleep = mood === "buon-ngu" || mood === "ngu";
+
+  useEffect(() => preloadMascot("idle", "chao", "dang-nghi", "dang-noi"), []);
+
+  useEffect(() => {
+    if (budget?.tier === null) act("buon-ngu");
+  }, [budget?.tier, act]);
+
+  useEffect(() => {
+    if (!active || sending || asleep) return;
+    const t = window.setTimeout(() => act("buon-ngu"), 120_000);
+    return () => window.clearTimeout(t);
+  }, [active, sending, asleep, text, messages.length, act]);
 
   const loadSide = useCallback(async () => {
     const [b, list] = await Promise.all([api.budget(), api.conversations()]);
@@ -69,6 +91,7 @@ export default function LearnPage() {
   async function open(conv: Conversation) {
     setError(null);
     setActive(conv);
+    act("chao");
     const detail = await api.conversation(conv.id);
     setMessages(detail.messages);
   }
@@ -78,6 +101,7 @@ export default function LearnPage() {
     const conv = await api.createConversation(subject);
     setActive(conv);
     setMessages([]);
+    act("chao");
     setConversations((c) => [conv, ...c]);
   }
 
@@ -100,13 +124,21 @@ export default function LearnPage() {
     };
     const reply: LiveMessage = { ...userMsg, id: `live-${now}`, role: "assistant", content: "", live: true, toolStates: [] };
     setMessages((m) => [...m, userMsg, reply]);
+    act("dang-nghi");
+    let talkingSince = 0;
     const patch = (fn: (m: LiveMessage) => LiveMessage) =>
       setMessages((list) => list.map((m) => (m.id === reply.id || (m.live && m.role === "assistant") ? fn(m) : m)));
 
     try {
       await streamMessage(active.id, value, (ev) => {
         if (ev.type === "start") patch((m) => ({ ...m, tier: ev.tier }));
-        else if (ev.type === "delta") patch((m) => ({ ...m, content: m.content + ev.text }));
+        else if (ev.type === "delta") {
+          if (!talkingSince) {
+            talkingSince = Date.now();
+            act("dang-noi");
+          }
+          patch((m) => ({ ...m, content: m.content + ev.text }));
+        }
         else if (ev.type === "tool")
           patch((m) => {
             const others = (m.toolStates ?? []).filter((t) => !(t.name === ev.name && t.status === "running"));
@@ -120,7 +152,12 @@ export default function LearnPage() {
             tools: (m.toolStates ?? []).filter((t) => t.status === "done").map((t) => ({ name: t.name, output: t.output ?? "" })),
           }));
           setBudget(ev.budget);
+          // Short answers arrive at once: let him talk for a moment before going quiet.
+          const left = talkingSince ? 1500 - (Date.now() - talkingSince) : 0;
+          if (left > 0) window.setTimeout(() => setMood((m) => (m === "dang-noi" ? "idle" : m)), left);
+          else act("idle");
         } else if (ev.type === "error") {
+          act("idle");
           setError(errorText(new ApiError(503, ev.code)));
           setMessages((list) => list.filter((m) => !m.live));
         }
@@ -129,6 +166,7 @@ export default function LearnPage() {
     } catch (err) {
       setError(errorText(err));
       setMessages((list) => list.filter((m) => !m.live));
+      act("idle");
       if (err instanceof ApiError && err.code === "out_of_ai_turns") void api.budget().then(setBudget);
     } finally {
       setSending(false);
@@ -222,9 +260,13 @@ export default function LearnPage() {
                     </p>
                   )}
                   <form onSubmit={send} className="flex items-end gap-3">
+                    <Mascot mood={mood} cue={cue} className="-my-1 h-[60px] w-[60px] sm:-my-2 sm:h-[88px] sm:w-[88px]" />
                     <textarea
                       value={text}
-                      onChange={(e) => setText(e.target.value)}
+                      onChange={(e) => {
+                        setText(e.target.value);
+                        if (asleep && budget?.tier !== null) act("chao");
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                           e.preventDefault();
@@ -344,8 +386,13 @@ function MessageBubble({ m }: { m: LiveMessage }) {
 function PickSubject({ name, onPick }: { name: string; onPick: (s: Subject) => void }) {
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
-      <h1 className="text-[28px] font-extrabold">Chào {name}! Hôm nay học gì nào?</h1>
-      <p className="mt-1 text-sub">Chọn một môn để bắt đầu phiên học mới.</p>
+      <div className="flex items-center gap-4">
+        <Mascot mood="chao" size={128} className="-my-4 -ml-3 shrink-0" />
+        <div>
+          <h1 className="text-[28px] font-extrabold">Chào {name}! Hôm nay học gì nào?</h1>
+          <p className="mt-1 text-sub">Chọn một môn để bắt đầu phiên học mới.</p>
+        </div>
+      </div>
       <div className="mt-6 grid max-w-[900px] gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {SUBJECTS.map((s) => (
           <button

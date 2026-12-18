@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/chat/rich-text";
 import { applyKey, type KeyPress, MathKeyboard } from "@/components/learn/math-keyboard";
+import { Mascot } from "@/components/mascot";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
 import { type AttemptResult, api, errorText, type Item, type Mastery, type Passage, REASON_TEXT, type Solution } from "@/lib/api";
@@ -426,14 +427,7 @@ function ResultView({
           shown.correct ? "border-ok/30 bg-ok-bg" : "border-bad/20 bg-bad-bg/60",
         )}
       >
-        <span
-          className={cn(
-            "grid h-12 w-12 shrink-0 place-items-center rounded-full text-xl font-extrabold",
-            shown.correct ? "bg-ok/15 text-ok" : "bg-bad-bg text-bad",
-          )}
-        >
-          {shown.correct ? "✓" : "!"}
-        </span>
+        <Mascot mood={shown.correct ? "vui-mung" : "dong-vien"} size={84} className="-my-3 -ml-2" />
         <div className="min-w-0 flex-1">
           <div className={cn("text-lg font-extrabold", shown.correct ? "text-ok" : "text-bad")}>{headline}</div>
           {detail && <div className="text-sm text-ink">{detail}</div>}
