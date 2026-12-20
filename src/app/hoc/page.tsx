@@ -224,7 +224,13 @@ export default function LearnPage() {
     };
     const reply: LiveMessage = { ...userMsg, id: `live-${now}`, role: "assistant", content: "", live: true, toolStates: [] };
     setMessages((m) => [...m, userMsg, reply]);
-    await runReply((on) => streamMessage(conv.id, value, on), reply.id);
+    const unsent = await runReply((on) => streamMessage(conv.id, value, on), reply.id);
+    if (unsent) {
+      // It never reached the server (already tried 3 times): keep the words in the box to send again.
+      setMessages((m) => m.filter((x) => x.id !== userMsg.id));
+      setText((t) => t || value);
+      return;
+    }
     if (!conv.title) setConversations((list) => list.map((c) => (c.id === conv.id ? { ...c, title: value.slice(0, 80) } : c)));
   }
 
@@ -249,7 +255,11 @@ export default function LearnPage() {
   }
 
   /** Shows a streamed tutor reply as it arrives. */
-  async function runReply(stream: (on: (e: StreamEvent) => void) => Promise<void>, replyId: string) {
+  /** Returns true when the message never reached the server (network, after the retries). */
+  async function runReply(
+    stream: (on: (e: StreamEvent) => void) => Promise<void>,
+    replyId: string,
+  ): Promise<boolean> {
     setNudge(false);
     act("dang-nghi");
     let talkingSince = 0;
@@ -302,9 +312,11 @@ export default function LearnPage() {
       setMessages((list) => list.filter((m) => !m.live));
       act("idle");
       if (err instanceof ApiError && err.code === "out_of_ai_turns") void api.budget().then(setBudget);
+      return err instanceof ApiError && ["network", "timeout", "server_unreachable"].includes(err.code);
     } finally {
       setSending(false);
     }
+    return false;
   }
 
   if (!me || !profile) return <div className="min-h-dvh" />;

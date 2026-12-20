@@ -316,8 +316,59 @@ export class ApiError extends Error {
   }
 }
 
+// Errors after the retries, sent with the next call that gets through (weekly chat review).
+const pendingErrors: object[] = [];
+
+function queueError(where: string, code: string, attempts: number) {
+  if (pendingErrors.length >= 20) pendingErrors.shift();
+  pendingErrors.push({
+    platform: "web",
+    app_version: process.env.NEXT_PUBLIC_BUILD ?? null,
+    where: where.replace(/[0-9a-f]{32}/g, ":id").slice(0, 64),
+    code,
+    attempts,
+    happened_at: new Date().toISOString(),
+  });
+}
+
+function flushErrors() {
+  if (!pendingErrors.length) return;
+  const batch = pendingErrors.splice(0);
+  fetch("/api/v1/client-errors", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(batch),
+    credentials: "same-origin",
+  }).catch(() => pendingErrors.unshift(...batch.slice(0, 20 - pendingErrors.length)));
+}
+
+/** Up to 3 tries, 0.5 s then 1.5 s apart, when the request never reached the API: the network
+ * dropped (fetch throws a TypeError) or the gateway could not reach it (502/504). */
+async function fetchRetry(where: string, url: string, init: RequestInit): Promise<Response> {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, init);
+      if ((res.status === 502 || res.status === 504) && i < 3) throw new ApiError(res.status, `http_${res.status}`);
+      if (res.status === 502 || res.status === 504) {
+        queueError(where, `http_${res.status}`, i);
+        throw new ApiError(0, "server_unreachable");
+      }
+      if (!url.endsWith("/client-errors")) flushErrors();
+      return res;
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") throw e;
+      if (e instanceof ApiError && e.code === "server_unreachable") throw e;
+      if (i >= 3) {
+        queueError(where, e instanceof ApiError ? e.code : "network", i);
+        throw new ApiError(0, e instanceof ApiError ? "server_unreachable" : "network");
+      }
+      await new Promise((r) => setTimeout(r, i === 1 ? 500 : 1500));
+    }
+  }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetchRetry(`${init.method ?? "GET"} ${path}`, `/api/v1${path}`, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
     credentials: "same-origin",
@@ -434,7 +485,7 @@ async function streamEvents(
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetchRetry(`chat ${path}`, `/api/v1${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
     body: body ? JSON.stringify(body) : undefined,
@@ -521,6 +572,9 @@ export const ERROR_TEXT: Record<string, string> = {
   out_of_ai_turns: "Hôm nay đã hết lượt hỏi Học cùng. Bạn vẫn luyện tập được; lượt mới mở lúc 6:00 sáng.",
   plan_inactive: "Gói học đang tạm dừng. Nhờ phụ huynh mở lại nhé.",
   ai_unavailable: "Học cùng đang bận một chút. Bạn thử gửi lại nhé.",
+  network: "Mạng đang chập chờn: Học cùng đã thử gửi 3 lần mà chưa được. Kiểm tra mạng rồi gửi lại nhé.",
+  server_unreachable: "Chưa kết nối được tới Học cùng (máy chủ đang khởi động lại). Đợi vài giây rồi gửi lại nhé.",
+  timeout: "Máy chủ trả lời lâu quá. Bạn gửi lại nhé.",
   too_many_profiles: "Một gia đình có tối đa 6 hồ sơ.",
   generator_busy: "Máy đang tạo câu hỏi hơi lâu. Bạn thử lại nhé.",
   item_hidden: "Câu này đã được báo sai và đang chờ kiểm tra. Mình chuyển sang câu khác nhé.",
