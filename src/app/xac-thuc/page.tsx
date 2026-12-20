@@ -8,16 +8,25 @@ import { Card } from "@/components/ui/card";
 import { api, errorText } from "@/lib/api";
 
 // Opened from the email link. Screen 09 · state 2 when the link is expired or already used.
+// A link asked for in the iPad/Android app (`&app=1`) opens the app instead: a link works once, so
+// the browser must not use it first. Later, Apple universal links open the app straight away.
 function Verify() {
   const params = useSearchParams();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [inBrowser, setInBrowser] = useState(false);
   const once = useRef(false);
+  const token = params.get("token");
+  const forApp = params.get("app") === "1" && !inBrowser;
+  const appLink = `hoccung://xac-thuc?token=${encodeURIComponent(token ?? "")}`;
 
   useEffect(() => {
-    if (once.current) return;
+    if (forApp && token) window.location.href = appLink;
+  }, [forApp, token, appLink]);
+
+  useEffect(() => {
+    if (forApp || once.current) return;
     once.current = true;
-    const token = params.get("token");
     if (!token) {
       setError("Liên kết không đúng.");
       return;
@@ -26,7 +35,25 @@ function Verify() {
       .verify(token)
       .then(() => router.replace("/phu-huynh"))
       .catch((e) => setError(errorText(e)));
-  }, [params, router]);
+  }, [forApp, token, router]);
+
+  if (forApp && token) {
+    return (
+      <main className="grid min-h-dvh place-items-center p-6">
+        <Card className="w-full max-w-[440px] p-10 text-center">
+          <img src="/mascot/avatar.png" alt="" width={72} height={72} className="mx-auto h-[72px] w-[72px]" />
+          <h1 className="mt-5 text-xl font-extrabold">Mở ứng dụng Học cùng để đăng nhập</h1>
+          <p className="mt-2 text-sub">Liên kết này được gửi từ ứng dụng trên máy tính bảng.</p>
+          <a href={appLink}>
+            <Button className="mt-6 w-full">Mở ứng dụng Học cùng</Button>
+          </a>
+          <button onClick={() => setInBrowser(true)} className="mt-4 text-sm font-semibold text-sub hover:text-ink">
+            Đăng nhập trên trình duyệt này
+          </button>
+        </Card>
+      </main>
+    );
+  }
 
   return (
     <main className="grid min-h-dvh place-items-center p-6">
