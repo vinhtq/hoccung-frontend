@@ -27,10 +27,16 @@ export function suggestionsOf(text: string): string[] {
   }
 }
 
+/** The model sometimes writes maths as \( … \) or \[ … \]; the renderer reads $ … $ and $$ … $$. */
+export const texDollars = (text: string) =>
+  text
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, m: string) => `$$${m}$$`)
+    .replace(/\\\(([\s\S]+?)\\\)/g, (_, m: string) => `$${m}$`);
+
 /** Splits a reply into text and the `visual` blocks the tutor appends (system prompt, "Visuals"). */
 export function splitVisuals(text: string): { body: string; visuals: Visual[] } {
   const visuals: Visual[] = [];
-  const body = text.replace(VISUAL, (_, json: string) => {
+  const body = texDollars(text).replace(VISUAL, (_, json: string) => {
     try {
       const spec = JSON.parse(json);
       if (spec?.type === "graph") visuals.push(spec as GraphSpec);
