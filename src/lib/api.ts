@@ -13,6 +13,33 @@ export type Profile = {
   /** The subjects this learner's grade studies (GDPT 2018); missing from an older API: all of them. */
   subjects?: Subject[];
   school_level?: "primary" | "lower_secondary" | "upper_secondary";
+  /** Textbook series of the learner's school (kntt | ctst | cd). */
+  book_series?: BookSeries;
+};
+
+export type BookSeries = "kntt" | "ctst" | "cd";
+export const BOOK_SERIES: { code: BookSeries; name: string }[] = [
+  { code: "kntt", name: "Kết nối tri thức" },
+  { code: "ctst", name: "Chân trời sáng tạo" },
+  { code: "cd", name: "Cánh diều" },
+];
+
+/** The learner's textbook for one subject and grade, and where the class is now. */
+export type Book = {
+  subject: Subject;
+  series: BookSeries;
+  series_name: string;
+  grade: number;
+  week: number;
+  picked: boolean;
+  current: { chapter: string; lesson: number } | null;
+  chapters: {
+    code: string;
+    n: number;
+    name: string;
+    status: "done" | "current" | "upcoming";
+    lessons: { n: number; name: string; skills: { code: string; name: string; level: string }[] }[];
+  }[];
 };
 
 export type Me = {
@@ -32,6 +59,8 @@ export type Budget = {
   tier: "full" | "saver" | null;
   resets_at: string;
 };
+
+export const CHAT_PAGE = 20;
 
 export type Conversation = {
   id: string;
@@ -258,7 +287,18 @@ export type TodaySuggestion = {
 
 export type TutorNote = { kind: string; text: string; subject?: string; at: string };
 
-export type HomeworkIn = { subject?: Subject; count?: number; skill?: string | null; due_in_days?: number; title?: string | null };
+export type HomeworkDifficulty = "auto" | "easy" | "medium" | "hard" | "mixed";
+
+/** No skills: Học cùng picks by progress. skills: 1–6 topics, questions split evenly. */
+export type HomeworkIn = {
+  subject?: Subject;
+  count?: number;
+  skill?: string | null;
+  skills?: string[];
+  difficulty?: HomeworkDifficulty;
+  due_in_days?: number;
+  title?: string | null;
+};
 
 export type StreamEvent =
   | { type: "start"; user_message_id: string; tier: "full" | "saver" }
@@ -305,16 +345,22 @@ export const api = {
     post<{ sent: boolean; expires_in_minutes: number; dev_link?: string }>("/auth/magic-link", { email }),
   verify: (token: string) => post<Me>("/auth/verify", { token }),
   logout: () => post<{ ok: boolean }>("/auth/logout"),
-  createProfile: (body: { display_name: string; birth_year: number; grade: number | null }) =>
+  createProfile: (body: { display_name: string; birth_year: number; grade: number | null; book_series: BookSeries }) =>
     post<Profile>("/profiles", body),
-  updateProfile: (id: string, body: { display_name: string; birth_year: number; grade: number | null }) =>
+  updateProfile: (
+    id: string,
+    body: { display_name: string; birth_year: number; grade: number | null; book_series: BookSeries },
+  ) =>
     request<Profile>(`/profiles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** Soft delete: the profile leaves the list; the server keeps its data. */
   deleteProfile: (id: string) => request<{ ok: boolean }>(`/profiles/${id}`, { method: "DELETE" }),
   activateProfile: (id: string) => post<Profile>(`/profiles/${id}/activate`),
   deactivateProfile: () => post<{ ok: boolean }>("/profiles/deactivate"),
   budget: () => request<Budget>("/budget"),
-  conversations: () => request<Conversation[]>("/conversations"),
+  /** Recent chats, newest first, CHAT_PAGE at a time; `before` = the last one's updated_at. */
+  conversations: (before?: string) =>
+    request<Conversation[]>(before ? `/conversations?before=${encodeURIComponent(before)}` : "/conversations"),
+  deleteConversation: (id: string) => request<{ ok: boolean }>(`/conversations/${id}`, { method: "DELETE" }),
   conversation: (id: string) => request<Conversation & { messages: ChatMessage[] }>(`/conversations/${id}`),
   createConversation: (subject: Subject) => post<Conversation>("/conversations", { subject }),
   reportWrong: (messageId: string) => post<{ ok: boolean }>(`/messages/${messageId}/report`),
@@ -330,6 +376,10 @@ export const api = {
   homework: () => request<HomeworkSummary[]>("/homework"),
   homeworkDetail: (id: string) => request<HomeworkDetail>(`/homework/${id}`),
   createHomework: (body: HomeworkIn) => post<HomeworkDetail>("/homework", body),
+  book: (subject: Subject = "math") => request<Book>(`/learning/chapters?subject=${subject}`),
+  /** "Trên lớp đang học chương…"; null goes back to the school calendar. */
+  setChapter: (chapter: string | null, subject: Subject = "math") =>
+    post<Book>("/learning/position", { subject, chapter }),
   progress: (subject: Subject = "math") => request<Progress>(`/learning/progress?subject=${subject}`),
   today: () => request<{ returning: boolean; suggestions: TodaySuggestion[] }>("/learning/today"),
   // Ngữ văn writing practice: feedback costs one AI turn, never counts toward mastery
@@ -348,6 +398,8 @@ export const api = {
   childNotes: (profileId: string) => request<TutorNote[]>(`/parent/profiles/${profileId}/notes`),
   deleteChildNote: (profileId: string, index: number) =>
     request<TutorNote[]>(`/parent/profiles/${profileId}/notes/${index}`, { method: "DELETE" }),
+  parentBook: (profileId: string, subject: Subject = "math") =>
+    request<Book>(`/parent/profiles/${profileId}/chapters?subject=${subject}`),
   assignHomework: (profileId: string, body: HomeworkIn) =>
     post<HomeworkSummary & { profile_id: string }>(`/parent/profiles/${profileId}/homework`, body),
   adminOverview: () =>

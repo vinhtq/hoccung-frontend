@@ -3,16 +3,18 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/app-header";
 import { RichText } from "@/components/chat/rich-text";
 import { LevelBar, NextSteps, SkillMap } from "@/components/learn/skill-map";
 import { SubjectTabs } from "@/components/learn/subject-tabs";
-import { Button } from "@/components/ui/button";
-import { Card, Label, Notice } from "@/components/ui/card";
+import { WorksheetBuilder } from "@/components/learn/worksheet-builder";
+import { Card, Notice } from "@/components/ui/card";
 import {
   api,
+  type Book,
   errorText,
+  type HomeworkIn,
   LEVEL_STYLE,
   type Progress,
   type Report,
@@ -268,7 +270,7 @@ export default function ChildReportPage() {
               profileId={id}
               subject={subject}
               name={child?.display_name ?? "con"}
-              skills={progress?.skills.map((s) => ({ code: s.code, name: `Lớp ${s.grade} · ${s.name}` })) ?? []}
+              skills={progress?.skills.map((s) => ({ code: s.code, name: s.name, grade: s.grade })) ?? []}
               focus={focus}
               setFocus={setFocus}
               counts={report.homework}
@@ -308,32 +310,37 @@ function AssignHomework({
   name,
   skills,
   focus,
-  setFocus,
   counts,
 }: {
   profileId: string;
   subject: Subject;
   name: string;
-  skills: { code: string; name: string }[];
+  skills: { code: string; name: string; grade: number }[];
   focus: string;
   setFocus: (s: string) => void;
   counts: Report["homework"];
 }) {
-  const [count, setCount] = useState(10);
-  const [due, setDue] = useState(7);
   const [busy, setBusy] = useState(false);
+  const [book, setBook] = useState<Book | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
 
   useEffect(() => {
     if (focus) document.getElementById("giao-bai")?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [focus]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    setBook(null);
+    api.parentBook(profileId, subject).then(setBook, () => setBook(null));
+  }, [profileId, subject]);
+
+  const grade = book?.grade ?? Math.max(0, ...skills.map((s) => s.grade));
+  const topics = useMemo(() => skills.filter((s) => s.grade <= grade), [skills, grade]);
+
+  async function create(body: HomeworkIn) {
     setBusy(true);
     setMsg(null);
     try {
-      const hw = await api.assignHomework(profileId, { subject, count, skill: focus || null, due_in_days: due });
+      const hw = await api.assignHomework(profileId, body);
       setMsg({ tone: "ok", text: `Đã giao «${hw.title}» (${hw.total} câu). ${name} sẽ thấy bài trong mục Bài tập.` });
     } catch (err) {
       setMsg({ tone: "bad", text: errorText(err) });
@@ -346,66 +353,26 @@ function AssignHomework({
     <Card id="giao-bai" className="mt-6 p-6">
       <div className="flex flex-wrap items-baseline gap-3">
         <h2 className="flex-1 font-extrabold">
-          Giao bài {subjectById(subject).name} cho {name}
+          Giao phiếu bài tập {subjectById(subject).name} cho {name}
         </h2>
         <span className="text-sm text-sub">
           Đang làm {counts.open} · quá hạn {counts.overdue} · đã xong {counts.done}
         </span>
       </div>
-      <p className="mt-1 text-sm text-sub">
-        Để trống kỹ năng: Học cùng tự trộn 60% chỗ yếu, 30% bài đang học, 10% ôn lại. Đáp án chỉ hiện khi con làm đúng.
+      <p className="mb-4 mt-1 text-sm text-sub">
+        Chọn một chương, một vài bài, hoặc để Học cùng tự chọn theo tiến độ của con. Câu hỏi không lặp lại câu con đã
+        làm; đáp án chỉ hiện khi con làm đúng.
       </p>
-      <form onSubmit={submit} className="mt-4 grid items-end gap-4 sm:grid-cols-[2fr_1fr_1fr_auto]">
-        <div>
-          <Label htmlFor="hw-skill">Kỹ năng</Label>
-          <select
-            id="hw-skill"
-            value={focus}
-            onChange={(e) => setFocus(e.target.value)}
-            className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
-          >
-            <option value="">Tự chọn theo tiến độ của con</option>
-            {skills.map((s) => (
-              <option key={s.code} value={s.code}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <Label htmlFor="hw-count">Số câu</Label>
-          <select
-            id="hw-count"
-            value={count}
-            onChange={(e) => setCount(Number(e.target.value))}
-            className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
-          >
-            {[5, 10, 15, 20, 30].map((n) => (
-              <option key={n} value={n}>
-                {n} câu
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <Label htmlFor="hw-due">Hạn</Label>
-          <select
-            id="hw-due"
-            value={due}
-            onChange={(e) => setDue(Number(e.target.value))}
-            className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
-          >
-            {[1, 3, 7, 14].map((n) => (
-              <option key={n} value={n}>
-                {n} ngày
-              </option>
-            ))}
-          </select>
-        </div>
-        <Button type="submit" disabled={busy}>
-          {busy ? "Đang tạo…" : "Giao bài"}
-        </Button>
-      </form>
+      <WorksheetBuilder
+        subject={subject}
+        book={book}
+        skills={topics}
+        preset={focus || undefined}
+        withDue
+        busy={busy}
+        submitLabel="Giao bài"
+        onCreate={(body) => void create(body)}
+      />
       {msg && (
         <Notice tone={msg.tone} className="mt-4">
           {msg.text}

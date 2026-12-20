@@ -3,6 +3,7 @@
 import { Maximize2, Minimize2, PenLine } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { ChapterBar } from "@/components/learn/chapter-bar";
 import { ExercisePlayer } from "@/components/learn/exercise-player";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { SubjectTabs, usePracticeSubject } from "@/components/learn/subject-tabs";
@@ -119,6 +120,16 @@ export default function PracticePage() {
           Luyện tập không dùng lượt hỏi AI. Học cùng chọn câu theo chỗ bạn còn yếu, bài đang học và bài cần ôn lại.
         </p>
 
+        {!skill && !focus && (
+          <ChapterBar
+            subject={subject}
+            onPractise={(code) => {
+              window.history.replaceState(null, "", `/luyen-tap?skill=${code}`);
+              setItem(null);
+              setSkill(code);
+            }}
+          />
+        )}
         {error && (
           <Notice tone={error.includes("tạm dừng") ? "warn" : "bad"} className="mb-4">
             {error}

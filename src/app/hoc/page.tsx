@@ -1,6 +1,6 @@
 "use client";
 
-import { Mic, Square, Volume2 } from "lucide-react";
+import { ChevronDown, Mic, Square, Trash2, Volume2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { RichText, suggestionsOf } from "@/components/chat/rich-text";
@@ -11,6 +11,7 @@ import { Notice } from "@/components/ui/card";
 import {
   ApiError,
   api,
+  CHAT_PAGE,
   type Budget,
   type ChatMessage,
   type Conversation,
@@ -37,6 +38,8 @@ export default function LearnPage() {
   const { me, profile } = useLearner();
   const [budget, setBudget] = useState<Budget | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [moreChats, setMoreChats] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [active, setActive] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<LiveMessage[]>([]);
   const [text, setText] = useState("");
@@ -84,7 +87,38 @@ export default function LearnPage() {
     const [b, list] = await Promise.all([api.budget(), api.conversations()]);
     setBudget(b);
     setConversations(list);
+    setMoreChats(list.length >= CHAT_PAGE);
   }, []);
+
+  // The next page of recent chats, older than the last one shown.
+  const loadMoreChats = async () => {
+    const last = conversations.at(-1)?.updated_at;
+    if (!last || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const more = await api.conversations(last);
+      setConversations((c) => [...c, ...more.filter((m) => !c.some((x) => x.id === m.id))]);
+      setMoreChats(more.length >= CHAT_PAGE);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const deleteChat = async (c: Conversation) => {
+    if (!window.confirm(`Xoá phiên trò chuyện này?\n${c.title ?? subjectById(c.subject, profile).name}`)) return;
+    try {
+      await api.deleteConversation(c.id);
+      setConversations((list) => list.filter((x) => x.id !== c.id));
+      if (active?.id === c.id) {
+        setActive(null);
+        setMessages([]);
+      }
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
 
   useEffect(() => {
     if (profile) void loadSide().catch((e) => setError(errorText(e)));
@@ -305,25 +339,49 @@ export default function LearnPage() {
               ))}
             </div>
           </div>
-          <div className="min-h-0">
+          <div className="min-h-0 overflow-y-auto">
             <div className="mb-2 px-1 text-xs font-bold tracking-wide text-sub uppercase">Phiên gần đây</div>
             {conversations.length === 0 && <p className="px-1 text-sm text-sub">Chưa có phiên học nào.</p>}
             <ul className="space-y-1">
               {conversations.map((c) => (
-                <li key={c.id}>
+                <li
+                  key={c.id}
+                  className={cn(
+                    "group flex items-center rounded-lg hover:bg-violet-50",
+                    active?.id === c.id && "bg-violet-50",
+                  )}
+                >
                   <button
                     onClick={() => open(c)}
                     className={cn(
-                      "w-full truncate rounded-lg px-3 py-2 text-left text-sm hover:bg-violet-50",
-                      active?.id === c.id && "bg-violet-50 font-semibold text-violet",
+                      "min-w-0 flex-1 truncate px-3 py-2 text-left text-sm",
+                      active?.id === c.id && "font-semibold text-violet",
                     )}
                   >
                     <span style={{ color: subjectById(c.subject).color }}>{subjectById(c.subject).icon}</span>{" "}
                     {c.title ?? `${subjectById(c.subject, profile).name} · phiên mới`}
                   </button>
+                  <button
+                    onClick={() => void deleteChat(c)}
+                    title="Xoá phiên này"
+                    aria-label="Xoá phiên này"
+                    className="mr-1 shrink-0 rounded-md p-1.5 text-sub opacity-60 hover:bg-white hover:text-red-700 group-hover:opacity-100"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
                 </li>
               ))}
             </ul>
+            {moreChats && (
+              <button
+                onClick={() => void loadMoreChats()}
+                disabled={loadingMore}
+                className="mt-1 inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-semibold text-violet hover:bg-violet-50 disabled:opacity-50"
+              >
+                <ChevronDown className="size-4" />
+                {loadingMore ? "Đang tải…" : "Xem thêm"}
+              </button>
+            )}
           </div>
         </aside>
 

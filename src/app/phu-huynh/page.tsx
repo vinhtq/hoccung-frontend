@@ -6,7 +6,7 @@ import { useState } from "react";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Card, Input, Label, Notice } from "@/components/ui/card";
-import { api, errorText, type Profile } from "@/lib/api";
+import { api, BOOK_SERIES, type BookSeries, errorText, type Profile } from "@/lib/api";
 import { useMe } from "@/lib/use-me";
 
 const AVATAR_BG = ["#F3E8FF", "#E0F2FE", "#DCFCE7", "#FEF3C7", "#FFE4E6", "#EDE9FE"];
@@ -125,6 +125,7 @@ function ProfileForm({
   const [name, setName] = useState(existing?.display_name ?? "");
   const [year, setYear] = useState(existing ? String(existing.birth_year) : "");
   const [grade, setGrade] = useState(existing?.grade ? String(existing.grade) : "");
+  const [series, setSeries] = useState<BookSeries>(existing?.book_series ?? "kntt");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +141,12 @@ function ProfileForm({
     setBusy(true);
     setError(null);
     try {
-      const body = { display_name: name.trim(), birth_year: birth, grade: grade ? Number(grade) : null };
+      const body = {
+        display_name: name.trim(),
+        birth_year: birth,
+        grade: grade ? Number(grade) : null,
+        book_series: series,
+      };
       if (existing) await api.updateProfile(existing.id, body);
       else await api.createProfile(body);
       onDone();
@@ -201,6 +207,22 @@ function ProfileForm({
                 ))}
               </select>
             </div>
+          </div>
+          <div>
+            <Label htmlFor="series">Bộ sách Toán ở trường</Label>
+            <select
+              id="series"
+              className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
+              value={series}
+              onChange={(e) => setSeries(e.target.value as BookSeries)}
+            >
+              {BOOK_SERIES.map((b) => (
+                <option key={b.code} value={b.code}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-sub">Học cùng gợi ý bài theo đúng thứ tự của bộ sách này.</p>
           </div>
           {error && <Notice tone="bad">{error}</Notice>}
           <div className="flex gap-3 pt-2">

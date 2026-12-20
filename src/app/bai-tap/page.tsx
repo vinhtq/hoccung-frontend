@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { HomeworkStatus } from "@/components/learn/homework-status";
 import { LearnerHeader } from "@/components/learn/learner-header";
+import { WorksheetBuilder } from "@/components/learn/worksheet-builder";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
 import { usePracticeSubject } from "@/components/learn/subject-tabs";
 import {
   api,
+  type Book,
   errorText,
   type HomeworkDetail,
+  type HomeworkIn,
   type HomeworkSummary,
   type Profile,
   practiceSubjectsFor,
@@ -48,7 +51,9 @@ export default function HomeworkList() {
   const [filter, setFilter] = useState<Filter>("all");
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<HomeworkDetail | null>(null);
-  const [count, setCount] = useState(10);
+  const [building, setBuilding] = useState(false);
+  const [book, setBook] = useState<Book | null>(null);
+  const [skills, setSkills] = useState<{ code: string; name: string; grade: number }[]>([]);
   const { subject, setSubject } = usePracticeSubject(profile);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,11 +74,22 @@ export default function HomeworkList() {
     if (selected) api.homeworkDetail(selected).then(setDetail, (e) => setError(errorText(e)));
   }, [selected]);
 
-  async function create() {
+  // Topics to pick from: the textbook's chapters, or the subject's skills up to the learner's grade.
+  useEffect(() => {
+    if (!profile || !building) return;
+    setBook(null);
+    Promise.all([api.book(subject).catch(() => null), api.skills(subject)]).then(([b, sk]) => {
+      setBook(b);
+      const grade = b?.grade ?? 12;
+      setSkills(sk.skills.filter((x) => x.grade <= grade));
+    }, (e) => setError(errorText(e)));
+  }, [profile, subject, building]);
+
+  async function create(body: HomeworkIn) {
     setBusy(true);
     setError(null);
     try {
-      const hw = await api.createHomework({ count, subject });
+      const hw = await api.createHomework(body);
       router.push(`/bai-tap/${hw.id}`);
     } catch (e) {
       setError(errorText(e));
@@ -111,23 +127,24 @@ export default function HomeworkList() {
                 </option>
               ))}
             </select>
-            <select
-              value={count}
-              onChange={(e) => setCount(Number(e.target.value))}
-              className="h-9 rounded-full border border-line bg-white px-3 text-sm"
-              aria-label="Số câu"
-            >
-              {[5, 10, 15, 20].map((n) => (
-                <option key={n} value={n}>
-                  {n} câu
-                </option>
-              ))}
-            </select>
-            <Button size="sm" onClick={create} disabled={busy}>
-              {busy ? "Đang tạo…" : "Tạo bài luyện mới"}
+            <Button size="sm" onClick={() => setBuilding((v) => !v)} variant={building ? "secondary" : undefined}>
+              {building ? "Đóng" : "Tạo phiếu bài tập"}
             </Button>
           </div>
         </div>
+        {building && (
+          <Card className="mt-5 p-5">
+            <h2 className="mb-4 font-extrabold">Phiếu bài tập mới · {subjectById(subject, profile).name}</h2>
+            <WorksheetBuilder
+              subject={subject}
+              book={book}
+              skills={skills}
+              busy={busy}
+              submitLabel="Tạo phiếu"
+              onCreate={(body) => void create(body)}
+            />
+          </Card>
+        )}
         {error && (
           <Notice tone="bad" className="mt-4">
             {error}
