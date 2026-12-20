@@ -3,25 +3,51 @@
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
+import { Geometry, type GeometrySpec } from "@/components/visuals/geometry";
 import { Graph, type GraphSpec } from "@/components/visuals/graph";
 
+type Visual = GraphSpec | GeometrySpec;
+
 const VISUAL = /```visual\s*\n([\s\S]*?)```/g;
+const SUGGEST = /```suggest\s*\n([\s\S]*?)```/;
+
+/** The replies the tutor suggests the learner could tap next (system prompt, "Suggested replies"). */
+export function suggestionsOf(text: string): string[] {
+  const m = SUGGEST.exec(text);
+  if (!m) return [];
+  try {
+    const list = JSON.parse(m[1]);
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((s): s is string => typeof s === "string" && s.trim() !== "")
+      .map((s) => s.trim().slice(0, 80))
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
 
 /** Splits a reply into text and the `visual` blocks the tutor appends (system prompt, "Visuals"). */
-export function splitVisuals(text: string): { body: string; visuals: GraphSpec[] } {
-  const visuals: GraphSpec[] = [];
+export function splitVisuals(text: string): { body: string; visuals: Visual[] } {
+  const visuals: Visual[] = [];
   const body = text.replace(VISUAL, (_, json: string) => {
     try {
       const spec = JSON.parse(json);
       if (spec?.type === "graph") visuals.push(spec as GraphSpec);
+      if (spec?.type === "geometry") visuals.push(spec as GeometrySpec);
     } catch {
       /* half-streamed or invalid JSON: hide it */
     }
     return "";
   });
-  // While streaming, hide an unfinished visual block.
-  const open = body.indexOf("```visual");
-  return { body: open >= 0 ? body.slice(0, open) : body, visuals };
+  // While streaming, hide an unfinished visual or suggestions block, or the start of its fence.
+  let rest = body.replace(new RegExp(SUGGEST.source, "g"), "");
+  for (const fence of ["```visual", "```suggest"]) {
+    const open = rest.indexOf(fence);
+    if (open >= 0) rest = rest.slice(0, open);
+  }
+  rest = rest.replace(/\n`{1,3}[a-z]*\s*$/, "");
+  return { body: rest, visuals };
 }
 
 export function RichText({ text }: { text: string }) {
@@ -33,7 +59,7 @@ export function RichText({ text }: { text: string }) {
       </ReactMarkdown>
       {visuals.map((v, i) => (
         <div key={i} className="mt-3">
-          <Graph spec={v} />
+          {v.type === "geometry" ? <Geometry spec={v} /> : <Graph spec={v} />}
         </div>
       ))}
     </div>

@@ -13,7 +13,8 @@ import {
   errorText,
   type HomeworkDetail,
   type HomeworkSummary,
-  PRACTICE_SUBJECTS,
+  type Profile,
+  practiceSubjectsFor,
   type Subject,
   subjectById,
 } from "@/lib/api";
@@ -48,7 +49,7 @@ export default function HomeworkList() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<HomeworkDetail | null>(null);
   const [count, setCount] = useState(10);
-  const { subject, setSubject } = usePracticeSubject();
+  const { subject, setSubject } = usePracticeSubject(profile);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -104,9 +105,9 @@ export default function HomeworkList() {
               className="h-9 rounded-full border border-line bg-white px-3 text-sm"
               aria-label="Môn"
             >
-              {PRACTICE_SUBJECTS.map((id) => (
+              {practiceSubjectsFor(profile).map((id) => (
                 <option key={id} value={id}>
-                  {subjectById(id).name}
+                  {subjectById(id, profile).name}
                 </option>
               ))}
             </select>
@@ -157,7 +158,7 @@ export default function HomeworkList() {
               </p>
             )}
             {shown.map((h) => {
-              const subject = subjectById(h.subject);
+              const subject = subjectById(h.subject, profile);
               return (
                 <button
                   key={h.id}
@@ -193,19 +194,19 @@ export default function HomeworkList() {
             })}
           </div>
 
-          {detail && <DetailPanel hw={detail} />}
+          {detail && <DetailPanel hw={detail} learner={profile} />}
         </div>
       </main>
     </div>
   );
 }
 
-function DetailPanel({ hw }: { hw: HomeworkDetail }) {
+function DetailPanel({ hw, learner }: { hw: HomeworkDetail; learner: Profile | null }) {
   const next = hw.items.findIndex((i) => !i.state?.done);
   const skills = [...new Set(hw.items.map((i) => i.skill_name))];
   return (
     <Card className="h-fit p-6 lg:sticky lg:top-6">
-      <div className="text-xs font-bold text-violet">{subjectById(hw.subject).name}</div>
+      <div className="text-xs font-bold text-violet">{subjectById(hw.subject, learner).name}</div>
       <h2 className="mt-1 text-xl font-extrabold">{hw.title}</h2>
       <p className="mt-1 text-xs text-sub">
         Giao bởi: {hw.created_by === "parent" ? "phụ huynh" : "Học cùng (bạn tự tạo)"} · phụ huynh xem được kết quả

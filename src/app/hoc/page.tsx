@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RichText } from "@/components/chat/rich-text";
+import { Mic, Square, Volume2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { RichText, suggestionsOf } from "@/components/chat/rich-text";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { Mascot, type Mood, preloadMascot } from "@/components/mascot";
 import { Button } from "@/components/ui/button";
@@ -13,13 +15,16 @@ import {
   type ChatMessage,
   type Conversation,
   errorText,
+  type TodaySuggestion,
+  type Profile,
   type Subject,
-  SUBJECTS,
+  subjectsFor,
   streamMessage,
   subjectById,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useLearner } from "@/lib/use-learner";
+import { canListen, listen, onSpeakingChange, speaking, stopSpeaking, toggleSpeak } from "@/lib/voice";
 
 type ToolState = { name: string; label: string; status: "running" | "done"; output?: string };
 type LiveMessage = ChatMessage & { live?: boolean; toolStates?: ToolState[] };
@@ -35,6 +40,19 @@ export default function LearnPage() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [today, setToday] = useState<{ returning: boolean; suggestions: TodaySuggestion[] } | null>(null);
+  const router = useRouter();
+  // Speaking instead of typing: the words heard so far go after what was already in the box.
+  const [listening, setListening] = useState(false);
+  const [micOk, setMicOk] = useState(false);
+  const stopMic = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    setMicOk(canListen());
+    return () => {
+      stopMic.current?.();
+      stopSpeaking();
+    };
+  }, []);
   const bottom = useRef<HTMLDivElement>(null);
   // The character beside the composer: waves when a session opens, thinks while the answer is
   // on its way, talks while it streams in, dozes off after 2 idle minutes or when out of turns.
@@ -66,6 +84,8 @@ export default function LearnPage() {
 
   useEffect(() => {
     if (profile) void loadSide().catch((e) => setError(errorText(e)));
+    // What to do today: nice to have, so a failure here is not shown.
+    if (profile) api.today().then(setToday, () => {});
   }, [profile, loadSide]);
 
   // "Hỏi Học cùng" from a practice or homework question opens its chat here: /hoc?c=<id>
@@ -103,12 +123,42 @@ export default function LearnPage() {
     setMessages([]);
     act("chao");
     setConversations((c) => [conv, ...c]);
+    return conv;
   }
 
-  async function send(e?: React.FormEvent) {
+  /** A "today" suggestion: open the homework, or start a session that opens with the request. */
+  async function takeSuggestion(s: TodaySuggestion) {
+    if (s.homework_id) return router.push(`/bai-tap/${s.homework_id}`);
+    try {
+      const conv = await startSubject(s.subject);
+      if (s.prompt) void send(undefined, s.prompt, conv);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
+  function toggleMic() {
+    if (listening) return stopMic.current?.();
+    const before = text.trim();
+    setListening(true);
+    setError(null);
+    if (asleep) act("chao");
+    stopMic.current = listen(
+      (words) => setText([before, words].filter(Boolean).join(" ")),
+      (err) => {
+        setListening(false);
+        stopMic.current = null;
+        if (err === "not-allowed" || err === "service-not-allowed")
+          setError("Chưa dùng được micro. Nhờ phụ huynh cho phép trình duyệt dùng micro nhé.");
+      },
+    );
+  }
+
+  async function send(e?: React.FormEvent, typed?: string, conv: Conversation | null = active) {
     e?.preventDefault();
-    const value = text.trim();
-    if (!value || !active || sending) return;
+    const value = (typed ?? text).trim();
+    if (!value || !conv || sending) return;
+    stopMic.current?.();
     setSending(true);
     setError(null);
     setText("");
@@ -130,7 +180,7 @@ export default function LearnPage() {
       setMessages((list) => list.map((m) => (m.id === reply.id || (m.live && m.role === "assistant") ? fn(m) : m)));
 
     try {
-      await streamMessage(active.id, value, (ev) => {
+      await streamMessage(conv.id, value, (ev) => {
         if (ev.type === "start") patch((m) => ({ ...m, tier: ev.tier }));
         else if (ev.type === "delta") {
           if (!talkingSince) {
@@ -162,7 +212,7 @@ export default function LearnPage() {
           setMessages((list) => list.filter((m) => !m.live));
         }
       });
-      if (!active.title) setConversations((list) => list.map((c) => (c.id === active.id ? { ...c, title: value.slice(0, 80) } : c)));
+      if (!conv.title) setConversations((list) => list.map((c) => (c.id === conv.id ? { ...c, title: value.slice(0, 80) } : c)));
     } catch (err) {
       setError(errorText(err));
       setMessages((list) => list.filter((m) => !m.live));
@@ -174,7 +224,7 @@ export default function LearnPage() {
   }
 
   if (!me || !profile) return <div className="min-h-dvh" />;
-  const subject = active ? subjectById(active.subject) : null;
+  const subject = active ? subjectById(active.subject, profile) : null;
 
   return (
     <div className="flex h-dvh flex-col">
@@ -192,7 +242,7 @@ export default function LearnPage() {
           <div>
             <div className="mb-2 px-1 text-xs font-bold tracking-wide text-sub uppercase">Bắt đầu phiên mới</div>
             <div className="grid grid-cols-2 gap-2">
-              {SUBJECTS.map((s) => (
+              {subjectsFor(profile).map((s) => (
                 <button
                   key={s.id}
                   onClick={() => startSubject(s.id)}
@@ -219,7 +269,7 @@ export default function LearnPage() {
                     )}
                   >
                     <span style={{ color: subjectById(c.subject).color }}>{subjectById(c.subject).icon}</span>{" "}
-                    {c.title ?? `${subjectById(c.subject).name} · phiên mới`}
+                    {c.title ?? `${subjectById(c.subject, profile).name} · phiên mới`}
                   </button>
                 </li>
               ))}
@@ -229,7 +279,7 @@ export default function LearnPage() {
 
         <main className="flex min-w-0 flex-1 flex-col">
           {!active ? (
-            <PickSubject name={profile.display_name} onPick={startSubject} />
+            <PickSubject learner={profile} onPick={startSubject} today={today} onSuggestion={takeSuggestion} />
           ) : (
             <>
               <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
@@ -244,6 +294,19 @@ export default function LearnPage() {
                   {messages.map((m) => (
                     <MessageBubble key={m.id} m={m} />
                   ))}
+                  {!sending && messages.length > 0 && messages.at(-1)!.role === "assistant" && (
+                    <div className="flex flex-wrap gap-2 pl-[52px]">
+                      {suggestionsOf(messages.at(-1)!.content).map((s) => (
+                        <button
+                          key={s}
+                          onClick={() => void send(undefined, s)}
+                          className="rounded-full border border-violet-100 bg-violet-50 px-4 py-2 text-sm font-semibold text-violet transition hover:brightness-95"
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <div ref={bottom} />
                 </div>
               </div>
@@ -275,10 +338,25 @@ export default function LearnPage() {
                       }}
                       rows={1}
                       maxLength={4000}
-                      placeholder="Hỏi Học cùng…"
+                      placeholder={listening ? "Học cùng đang nghe bạn nói…" : micOk ? "Hỏi Học cùng… hoặc bấm micro để nói" : "Hỏi Học cùng…"}
                       disabled={budget?.tier === null}
                       className="max-h-40 min-h-12 flex-1 resize-none rounded-2xl border border-line bg-bg px-4 py-3 text-[15px] focus:border-violet focus:outline-none"
                     />
+                    {micOk && (
+                      <button
+                        type="button"
+                        onClick={toggleMic}
+                        disabled={sending || budget?.tier === null}
+                        title={listening ? "Dừng nghe" : "Nói thay vì gõ"}
+                        aria-label={listening ? "Dừng nghe" : "Nói thay vì gõ"}
+                        className={cn(
+                          "grid h-12 w-12 shrink-0 place-items-center rounded-full transition disabled:opacity-40",
+                          listening ? "animate-pulse bg-magenta text-white" : "bg-violet-50 text-violet hover:brightness-95",
+                        )}
+                      >
+                        {listening ? <Square className="h-5 w-5" /> : <Mic className="h-6 w-6" />}
+                      </button>
+                    )}
                     <Button type="submit" disabled={sending || !text.trim() || budget?.tier === null}>
                       {sending ? "…" : "Gửi"}
                     </Button>
@@ -322,6 +400,7 @@ function TurnMeter({ budget }: { budget: Budget }) {
 
 function MessageBubble({ m }: { m: LiveMessage }) {
   const [reported, setReported] = useState(m.reported_wrong);
+  const reading = useSyncExternalStore(onSpeakingChange, speaking, () => null) === m.id;
   if (m.role === "user") {
     return (
       <div className="flex justify-end">
@@ -367,6 +446,15 @@ function MessageBubble({ m }: { m: LiveMessage }) {
             </details>
           )}
         </div>
+        {!m.live && m.content && (
+          <button
+            onClick={() => toggleSpeak(m.id, m.content)}
+            className="mt-1 ml-1 inline-flex items-center gap-1 text-xs font-semibold text-violet hover:brightness-90"
+          >
+            {reading ? <Square className="h-3.5 w-3.5" /> : <Volume2 className="h-4 w-4" />}
+            {reading ? "Dừng đọc" : "Đọc to"}
+          </button>
+        )}
         {!m.live && !m.id.startsWith("live-") && (
           <button
             disabled={reported}
@@ -384,18 +472,60 @@ function MessageBubble({ m }: { m: LiveMessage }) {
   );
 }
 
-function PickSubject({ name, onPick }: { name: string; onPick: (s: Subject) => void }) {
+const TODAY_ICON: Record<TodaySuggestion["kind"], string> = { homework: "📝", weak: "💪", review: "🔁", current: "➜" };
+
+function PickSubject({
+  learner,
+  onPick,
+  today,
+  onSuggestion,
+}: {
+  learner: Profile;
+  onPick: (s: Subject) => void;
+  today: { returning: boolean; suggestions: TodaySuggestion[] } | null;
+  onSuggestion: (s: TodaySuggestion) => void;
+}) {
+  const name = learner.display_name;
+  const tips = today?.suggestions ?? [];
   return (
     <div className="flex-1 overflow-y-auto p-6 sm:p-10">
       <div className="flex items-center gap-4">
         <Mascot mood="chao" size={128} className="-my-4 -ml-3 shrink-0" />
         <div>
-          <h1 className="text-[28px] font-extrabold">Chào {name}! Hôm nay học gì nào?</h1>
-          <p className="mt-1 text-sub">Chọn một môn để bắt đầu phiên học mới.</p>
+          <h1 className="text-[28px] font-extrabold">
+            {today?.returning ? `Chào ${name}, vui quá bạn quay lại! 👋` : `Chào ${name}! Hôm nay học gì nào?`}
+          </h1>
+          <p className="mt-1 text-sub">
+            {tips.length ? "Hôm nay mình gợi ý bạn làm thế này nhé:" : "Chọn một môn để bắt đầu phiên học mới."}
+          </p>
         </div>
       </div>
+      {tips.length > 0 && (
+        <>
+          <div className="mt-6 grid max-w-[900px] gap-3">
+            {tips.map((s, i) => {
+              const sub = subjectById(s.subject, learner);
+              return (
+                <button
+                  key={i}
+                  onClick={() => onSuggestion(s)}
+                  className="flex items-center gap-4 rounded-[18px] px-5 py-4 text-left transition hover:brightness-95"
+                  style={{ background: s.overdue ? "#FDF2F8" : sub.bg, color: s.overdue ? "#BE185D" : sub.color }}
+                >
+                  <span className="text-xl" aria-hidden>
+                    {TODAY_ICON[s.kind]}
+                  </span>
+                  <span className="flex-1 font-bold">{s.label}</span>
+                  <span className="text-xs font-semibold text-sub">{sub.name}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-6 text-sm font-semibold text-sub">Hoặc chọn một môn:</p>
+        </>
+      )}
       <div className="mt-6 grid max-w-[900px] gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {SUBJECTS.map((s) => (
+        {subjectsFor(learner).map((s) => (
           <button
             key={s.id}
             onClick={() => onPick(s.id)}

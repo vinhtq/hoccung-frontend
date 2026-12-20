@@ -10,7 +10,16 @@ import { LevelBar, NextSteps, SkillMap } from "@/components/learn/skill-map";
 import { SubjectTabs } from "@/components/learn/subject-tabs";
 import { Button } from "@/components/ui/button";
 import { Card, Label, Notice } from "@/components/ui/card";
-import { api, errorText, LEVEL_STYLE, type Progress, type Report, type Subject, subjectById } from "@/lib/api";
+import {
+  api,
+  errorText,
+  LEVEL_STYLE,
+  type Progress,
+  type Report,
+  type Subject,
+  subjectById,
+  type TutorNote,
+} from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useMe } from "@/lib/use-me";
 import { LEVEL } from "@/lib/writing";
@@ -117,8 +126,8 @@ export default function ChildReportPage() {
                   )}
                   {report.subjects.map((line) => (
                     <tr key={line.subject} className="border-t border-line">
-                      <td className="px-6 py-3 font-bold" style={{ color: subjectById(line.subject).color }}>
-                        {subjectById(line.subject).name}
+                      <td className="px-6 py-3 font-bold" style={{ color: subjectById(line.subject, child).color }}>
+                        {subjectById(line.subject, child).name}
                       </td>
                       <td className="px-3 py-3">{duration(line.time_minutes)}</td>
                       <td className="px-3 py-3">
@@ -142,12 +151,12 @@ export default function ChildReportPage() {
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <h2 className="text-lg font-extrabold">Chi tiết theo môn</h2>
-              <SubjectTabs value={subject} onChange={setSubject} />
+              <SubjectTabs value={subject} onChange={setSubject} learner={child} />
             </div>
 
             {!report.ready && (
               <Notice tone="info" className="mt-5">
-                Chưa đủ dữ liệu để nhận xét môn {subjectById(subject).name}: cần ít nhất 5 câu trong{" "}
+                Chưa đủ dữ liệu để nhận xét môn {subjectById(subject, child).name}: cần ít nhất 5 câu trong{" "}
                 {report.period.days} ngày. Giao một bài tập ngắn để
                 Học cùng hiểu con hơn nhé.
               </Notice>
@@ -265,9 +274,11 @@ export default function ChildReportPage() {
               counts={report.homework}
             />
 
+            <TutorNotes profileId={id} name={child?.display_name ?? "con"} />
+
             {progress && (
               <Card className="mt-6 p-6">
-                <h2 className="mb-4 font-extrabold">Bản đồ kỹ năng {subjectById(subject).name}</h2>
+                <h2 className="mb-4 font-extrabold">Bản đồ kỹ năng {subjectById(subject, child).name}</h2>
                 <LevelBar levels={progress.levels} />
                 <div className="mt-6">
                   <SkillMap progress={progress} onPick={setFocus} pickLabel="Giao bài về kỹ năng này" />
@@ -399,6 +410,50 @@ function AssignHomework({
         <Notice tone={msg.tone} className="mt-4">
           {msg.text}
         </Notice>
+      )}
+    </Card>
+  );
+}
+
+const NOTE_KIND: Record<string, string> = {
+  mistake: "Hay nhầm",
+  what_works: "Cách giải thích hợp",
+  interest: "Sở thích",
+  goal: "Mục tiêu",
+};
+
+/** What the tutor noted to know the child in later sessions; the parent can delete any of it. */
+function TutorNotes({ profileId, name }: { profileId: string; name: string }) {
+  const [notes, setNotes] = useState<TutorNote[] | null>(null);
+  useEffect(() => {
+    api.childNotes(profileId).then(setNotes, () => setNotes([]));
+  }, [profileId]);
+  if (!notes) return null;
+  return (
+    <Card className="mt-6 p-6">
+      <h2 className="font-extrabold">Học cùng ghi nhớ về {name}</h2>
+      <p className="mt-1 text-sm text-sub">
+        Những điều Học cùng tự ghi lại trong lúc luyện học để lần sau giúp {name} đúng chỗ hơn. Không có thông tin cá
+        nhân. Phụ huynh xoá được bất kỳ ghi chú nào.
+      </p>
+      {notes.length === 0 ? (
+        <p className="mt-4 text-sm text-sub">Chưa có ghi chú nào.</p>
+      ) : (
+        <ul className="mt-4 divide-y divide-line">
+          {notes.map((n, i) => (
+            <li key={`${n.at}-${i}`} className="flex items-center gap-3 py-2.5 text-sm">
+              <span className="w-36 shrink-0 text-xs font-bold text-violet">{NOTE_KIND[n.kind] ?? n.kind}</span>
+              <span className="flex-1">{n.text}</span>
+              <span className="text-xs text-sub">{new Date(n.at).toLocaleDateString("vi-VN")}</span>
+              <button
+                onClick={() => api.deleteChildNote(profileId, i).then(setNotes, () => {})}
+                className="text-xs font-semibold text-sub hover:text-bad"
+              >
+                Xoá
+              </button>
+            </li>
+          ))}
+        </ul>
       )}
     </Card>
   );

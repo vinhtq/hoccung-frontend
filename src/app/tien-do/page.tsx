@@ -24,7 +24,7 @@ export default function ProgressPage() {
   const router = useRouter();
   const [progress, setProgress] = useState<Progress | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { subject, setSubject, ready } = usePracticeSubject();
+  const { subject, setSubject, ready } = usePracticeSubject(profile);
 
   useEffect(() => {
     if (!profile || !ready) return;
@@ -36,7 +36,7 @@ export default function ProgressPage() {
   if (!profile) return <div className="min-h-dvh" />;
   const practise = (skill: string) =>
     router.push(`/luyen-tap?subject=${subject}&skill=${encodeURIComponent(skill)}`);
-  const name = subjectById(subject).name;
+  const name = subjectById(subject, profile).name;
 
   const attempts = progress?.skills.reduce((n, s) => n + s.attempts, 0) ?? 0;
   const correct = progress?.skills.reduce((n, s) => n + s.correct, 0) ?? 0;
@@ -56,7 +56,7 @@ export default function ProgressPage() {
               {name} · lớp {progress?.grade ?? profile.grade ?? "…"}
             </p>
           </div>
-          <SubjectTabs value={subject} onChange={setSubject} />
+          <SubjectTabs value={subject} onChange={setSubject} learner={profile} />
         </div>
         {error && (
           <Notice tone="bad" className="mt-4">

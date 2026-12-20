@@ -8,6 +8,9 @@ export type Profile = {
   grade: number | null;
   avatar: string;
   kids_mode: boolean;
+  /** The subjects this learner's grade studies (GDPT 2018); missing from an older API: all of them. */
+  subjects?: Subject[];
+  school_level?: "primary" | "lower_secondary" | "upper_secondary";
 };
 
 export type Me = {
@@ -239,6 +242,18 @@ export type ReportWriting = {
   created_at: string;
 };
 
+/** One thing to do now, for the chat's start screen (GET /learning/today). */
+export type TodaySuggestion = {
+  kind: "homework" | "weak" | "review" | "current";
+  subject: Subject;
+  label: string;
+  prompt?: string;
+  homework_id?: string;
+  overdue?: boolean;
+};
+
+export type TutorNote = { kind: string; text: string; subject?: string; at: string };
+
 export type HomeworkIn = { subject?: Subject; count?: number; skill?: string | null; due_in_days?: number; title?: string | null };
 
 export type StreamEvent =
@@ -308,6 +323,7 @@ export const api = {
   homeworkDetail: (id: string) => request<HomeworkDetail>(`/homework/${id}`),
   createHomework: (body: HomeworkIn) => post<HomeworkDetail>("/homework", body),
   progress: (subject: Subject = "math") => request<Progress>(`/learning/progress?subject=${subject}`),
+  today: () => request<{ returning: boolean; suggestions: TodaySuggestion[] }>("/learning/today"),
   // Ngữ văn writing practice: feedback costs one AI turn, never counts toward mastery
   writingTasks: (allGrades = false) =>
     request<{ grade: number; tasks: WritingTask[] }>(`/writing/tasks${allGrades ? "?all_grades=true" : ""}`),
@@ -321,6 +337,9 @@ export const api = {
     request<Progress>(`/parent/profiles/${profileId}/progress?subject=${subject}`),
   childReport: (profileId: string, days = 7, subject: Subject = "math") =>
     request<Report>(`/parent/profiles/${profileId}/report?days=${days}&subject=${subject}`),
+  childNotes: (profileId: string) => request<TutorNote[]>(`/parent/profiles/${profileId}/notes`),
+  deleteChildNote: (profileId: string, index: number) =>
+    request<TutorNote[]>(`/parent/profiles/${profileId}/notes/${index}`, { method: "DELETE" }),
   assignHomework: (profileId: string, body: HomeworkIn) =>
     post<HomeworkSummary & { profile_id: string }>(`/parent/profiles/${profileId}/homework`, body),
   adminOverview: () =>
@@ -396,10 +415,26 @@ export const LEVEL_STYLE: Record<Level, { name: string; color: string; bg: strin
   strong: { name: "Vững", color: "#15803d", bg: "#dcfce7" },
 };
 
-export const subjectById = (id: Subject) => SUBJECTS.find((s) => s.id === id)!;
+export type SubjectInfo = (typeof SUBJECTS)[number];
+
+/** A subject as this learner sees it: in primary school literature is "Tiếng Việt". */
+export function subjectById(id: Subject, learner?: Profile | null): SubjectInfo {
+  const s = SUBJECTS.find((x) => x.id === id)!;
+  if (learner?.school_level !== "primary") return s;
+  if (id === "literature") return { ...s, name: "Tiếng Việt", hint: "Đọc, viết, chính tả" };
+  if (id === "math") return { ...s, hint: "Số, phép tính, hình học" };
+  return s;
+}
+
+/** The subjects the learner's grade studies: no physics or chemistry in primary school. */
+export const subjectsFor = (learner?: Profile | null): SubjectInfo[] =>
+  SUBJECTS.filter((s) => !learner?.subjects || learner.subjects.includes(s.id)).map((s) => subjectById(s.id, learner));
 
 /** Subjects with a practice pack (questions graded by the backend). Chat works for all of them. */
 export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics", "chemistry", "literature"];
+
+export const practiceSubjectsFor = (learner?: Profile | null): Subject[] =>
+  PRACTICE_SUBJECTS.filter((id) => !learner?.subjects || learner.subjects.includes(id));
 
 export const ERROR_TEXT: Record<string, string> = {
   not_logged_in: "Bạn cần đăng nhập lại.",

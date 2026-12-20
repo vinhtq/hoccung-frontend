@@ -26,7 +26,7 @@ export default function PracticePage() {
   const [count, setCount] = useState({ done: 0, right: 0 });
   const { focus, enter, leave } = useFocusMode();
   const clock = useClock();
-  const { subject, setSubject, ready } = usePracticeSubject();
+  const { subject, setSubject, ready } = usePracticeSubject(profile);
 
   useEffect(() => {
     setSkill(new URLSearchParams(window.location.search).get("skill"));
@@ -69,8 +69,9 @@ export default function PracticePage() {
       )}
       <main className={cn("mx-auto w-full flex-1 px-5", focus ? "max-w-[1000px] py-6" : "max-w-[820px] py-8")}>
         <div className={cn("mb-5 flex flex-wrap items-center gap-3", focus && "hidden")}>
-          <h1 className="text-[26px] font-extrabold">Luyện tập {subjectById(subject).name}</h1>
+          <h1 className="text-[26px] font-extrabold">Luyện tập {subjectById(subject, profile).name}</h1>
           <SubjectTabs
+            learner={profile}
             value={subject}
             onChange={(s) => {
               setSubject(s);
