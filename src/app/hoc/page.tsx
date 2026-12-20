@@ -431,6 +431,7 @@ function TurnMeter({ budget }: { budget: Budget }) {
   const used = saver ? budget.saver_used : budget.full_used;
   const limit = saver ? budget.saver_limit : budget.full_limit;
   const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+  const unlimited = limit >= 100_000; // a test account (backend Family.unlimited)
   return (
     <div
       className={cn(
@@ -439,8 +440,8 @@ function TurnMeter({ budget }: { budget: Budget }) {
       )}
       title="Lượt hỏi Học cùng hôm nay, mở lại lúc 6:00 sáng"
     >
-      ✦ {out ? "Hết lượt AI hôm nay" : saver ? `Tiết kiệm ${used}/${limit}` : `AI hôm nay ${used}/${limit}`}
-      {!out && (
+      ✦ {out ? "Hết lượt AI hôm nay" : unlimited ? "AI không giới hạn" : saver ? `Tiết kiệm ${used}/${limit}` : `AI hôm nay ${used}/${limit}`}
+      {!out && !unlimited && (
         <span className="h-1.5 w-14 overflow-hidden rounded-full bg-white">
           <span className="bg-brand block h-full" style={{ width: `${pct}%` }} />
         </span>

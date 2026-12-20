@@ -16,11 +16,12 @@ function daysLeft(iso: string | null) {
   return Math.max(0, Math.ceil((new Date(iso).getTime() - Date.now()) / 86_400_000));
 }
 
-// Phụ huynh · Tổng quan (first cut): trial banner, "Ai đang học?", add a child profile.
+// Phụ huynh · Tổng quan (first cut): trial banner, "Ai đang học?", add, edit or delete a child profile.
 export default function ParentHome() {
   const { me, reload } = useMe();
   const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<Profile | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +61,14 @@ export default function ParentHome() {
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {me.profiles.map((p, i) => (
-            <Card key={p.id} className="flex flex-col items-center p-6 text-center">
+            <Card key={p.id} className="relative flex flex-col items-center p-6 text-center">
+              <button
+                onClick={() => setEditing(p)}
+                className="absolute right-3 top-3 rounded-lg px-2 py-1 text-sm font-semibold text-sub hover:bg-violet/10 hover:text-violet"
+                aria-label={`Sửa hồ sơ ${p.display_name}`}
+              >
+                ✎ Sửa
+              </button>
               <div
                 className="grid h-20 w-20 place-items-center rounded-full text-3xl font-extrabold text-violet"
                 style={{ background: AVATAR_BG[i % AVATAR_BG.length] }}
@@ -91,17 +99,34 @@ export default function ParentHome() {
           </button>
         </div>
 
-        {adding && <AddProfile onDone={() => (setAdding(false), void reload())} onCancel={() => setAdding(false)} />}
+        {adding && <ProfileForm onDone={() => (setAdding(false), void reload())} onCancel={() => setAdding(false)} />}
+        {editing && (
+          <ProfileForm
+            existing={editing}
+            onDone={() => (setEditing(null), void reload())}
+            onCancel={() => setEditing(null)}
+          />
+        )}
       </main>
     </div>
   );
 }
 
-function AddProfile({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
-  const [name, setName] = useState("");
-  const [year, setYear] = useState("");
-  const [grade, setGrade] = useState("");
+/** Creates a profile, or with `existing` edits it and offers the (soft) delete. */
+function ProfileForm({
+  existing,
+  onDone,
+  onCancel,
+}: {
+  existing?: Profile;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(existing?.display_name ?? "");
+  const [year, setYear] = useState(existing ? String(existing.birth_year) : "");
+  const [grade, setGrade] = useState(existing?.grade ? String(existing.grade) : "");
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const thisYear = new Date().getFullYear();
 
@@ -115,7 +140,22 @@ function AddProfile({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
     setBusy(true);
     setError(null);
     try {
-      await api.createProfile({ display_name: name.trim(), birth_year: birth, grade: grade ? Number(grade) : null });
+      const body = { display_name: name.trim(), birth_year: birth, grade: grade ? Number(grade) : null };
+      if (existing) await api.updateProfile(existing.id, body);
+      else await api.createProfile(body);
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!existing) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteProfile(existing.id);
       onDone();
     } catch (err) {
       setError(errorText(err));
@@ -126,7 +166,7 @@ function AddProfile({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
   return (
     <div className="fixed inset-0 z-20 grid place-items-center bg-ink/40 p-6" onClick={onCancel}>
       <Card className="w-full max-w-[480px] p-8" onClick={(e) => e.stopPropagation()}>
-        <h2 className="text-xl font-extrabold">Hồ sơ của con</h2>
+        <h2 className="text-xl font-extrabold">{existing ? "Sửa hồ sơ" : "Hồ sơ của con"}</h2>
         <p className="mt-1 text-sm text-sub">Con không cần email hay mật khẩu. Phụ huynh quản lý hồ sơ này.</p>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <div>
@@ -168,9 +208,34 @@ function AddProfile({ onDone, onCancel }: { onDone: () => void; onCancel: () => 
               Hủy
             </Button>
             <Button type="submit" className="flex-1" disabled={busy}>
-              {busy ? "Đang lưu…" : "Tạo hồ sơ"}
+              {busy ? "Đang lưu…" : existing ? "Lưu" : "Tạo hồ sơ"}
             </Button>
           </div>
+          {existing && !confirming && (
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              className="w-full pt-2 text-sm font-semibold text-red-600 hover:underline"
+            >
+              Xoá hồ sơ
+            </button>
+          )}
+          {existing && confirming && (
+            <Notice tone="bad">
+              <p>
+                Xoá hồ sơ của {existing.display_name}? Hồ sơ sẽ không còn trong danh sách và con không vào học
+                bằng hồ sơ này được nữa. Nếu cần lấy lại, phụ huynh liên hệ Học cùng.
+              </p>
+              <div className="mt-3 flex gap-3">
+                <Button type="button" variant="secondary" className="flex-1" onClick={() => setConfirming(false)}>
+                  Không xoá
+                </Button>
+                <Button type="button" className="flex-1 bg-red-600" onClick={remove} disabled={busy}>
+                  {busy ? "Đang xoá…" : "Xoá"}
+                </Button>
+              </div>
+            </Notice>
+          )}
         </form>
       </Card>
     </div>

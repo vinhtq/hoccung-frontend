@@ -307,6 +307,10 @@ export const api = {
   logout: () => post<{ ok: boolean }>("/auth/logout"),
   createProfile: (body: { display_name: string; birth_year: number; grade: number | null }) =>
     post<Profile>("/profiles", body),
+  updateProfile: (id: string, body: { display_name: string; birth_year: number; grade: number | null }) =>
+    request<Profile>(`/profiles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  /** Soft delete: the profile leaves the list; the server keeps its data. */
+  deleteProfile: (id: string) => request<{ ok: boolean }>(`/profiles/${id}`, { method: "DELETE" }),
   activateProfile: (id: string) => post<Profile>(`/profiles/${id}/activate`),
   deactivateProfile: () => post<{ ok: boolean }>("/profiles/deactivate"),
   budget: () => request<Budget>("/budget"),
