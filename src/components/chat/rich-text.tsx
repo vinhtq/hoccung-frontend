@@ -3,10 +3,10 @@
 import ReactMarkdown from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkMath from "remark-math";
-import { Geometry, type GeometrySpec } from "@/components/visuals/geometry";
+import { asFigure, Figure, type FigureSpec } from "@/components/visuals/geometry";
 import { Graph, type GraphSpec } from "@/components/visuals/graph";
 
-type Visual = GraphSpec | GeometrySpec;
+type Visual = GraphSpec | FigureSpec;
 
 const VISUAL = /```visual\s*\n([\s\S]*?)```/g;
 const SUGGEST = /```suggest\s*\n([\s\S]*?)```/;
@@ -34,7 +34,8 @@ export function splitVisuals(text: string): { body: string; visuals: Visual[] } 
     try {
       const spec = JSON.parse(json);
       if (spec?.type === "graph") visuals.push(spec as GraphSpec);
-      if (spec?.type === "geometry") visuals.push(spec as GeometrySpec);
+      const figure = asFigure(spec);
+      if (figure) visuals.push(figure);
     } catch {
       /* half-streamed or invalid JSON: hide it */
     }
@@ -59,7 +60,7 @@ export function RichText({ text }: { text: string }) {
       </ReactMarkdown>
       {visuals.map((v, i) => (
         <div key={i} className="mt-3">
-          {v.type === "geometry" ? <Geometry spec={v} /> : <Graph spec={v} />}
+          {v.type === "graph" ? <Graph spec={v} /> : <Figure spec={v} />}
         </div>
       ))}
     </div>

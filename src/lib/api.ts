@@ -1,5 +1,7 @@
 // Typed calls to the FastAPI backend, through the same-origin /api/v1 proxy (next.config.ts).
 
+import type { FigureSpec } from "@/components/visuals/geometry";
+
 export type Profile = {
   id: string;
   display_name: string;
@@ -101,6 +103,8 @@ export type Item = {
   /** physics, chemistry: unit buttons for the keyboard (the key's unit first) */
   units?: string[] | null;
   passage?: Passage | null;
+  /** the picture the question is about (drawn under it) */
+  figure?: FigureSpec | null;
   steps: boolean;
   difficulty: number;
   reason?: PickReason;
@@ -353,19 +357,35 @@ export const api = {
 };
 
 /** Send a learner message and read the tutor's reply as Server-Sent Events. */
-export async function streamMessage(
+export function streamMessage(
   conversationId: string,
   text: string,
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {
-  const res = await fetch(`/api/v1/conversations/${conversationId}/messages`, {
+  return streamEvents(`/conversations/${conversationId}/messages`, { text }, onEvent, signal);
+}
+
+/** The tutor's first message in a new session (same events). Nothing arrives when the session
+ *  already has messages or no AI turns are left. */
+export function streamOpening(conversationId: string, onEvent: (e: StreamEvent) => void): Promise<void> {
+  return streamEvents(`/conversations/${conversationId}/start`, null, onEvent);
+}
+
+async function streamEvents(
+  path: string,
+  body: object | null,
+  onEvent: (e: StreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await fetch(`/api/v1${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-    body: JSON.stringify({ text }),
+    body: body ? JSON.stringify(body) : undefined,
     credentials: "same-origin",
     signal,
   });
+  if (res.status === 204) return;
   if (!res.ok || !res.body) {
     let code = `http_${res.status}`;
     try {

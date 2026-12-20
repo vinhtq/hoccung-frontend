@@ -17,9 +17,11 @@ import {
   errorText,
   type TodaySuggestion,
   type Profile,
+  type StreamEvent,
   type Subject,
   subjectsFor,
   streamMessage,
+  streamOpening,
   subjectById,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -54,6 +56,8 @@ export default function LearnPage() {
     };
   }, []);
   const bottom = useRef<HTMLDivElement>(null);
+  // The learner has not answered the tutor for a while: the mascot offers help (no AI call).
+  const [nudge, setNudge] = useState(false);
   // The character beside the composer: waves when a session opens, thinks while the answer is
   // on its way, talks while it streams in, dozes off after 2 idle minutes or when out of turns.
   const [mood, setMood] = useState<Mood>("idle");
@@ -99,6 +103,8 @@ export default function LearnPage() {
         setActive(conv);
         setMessages(list);
         setConversations((c) => (c.some((x) => x.id === conv.id) ? c : [conv, ...c]));
+        // Opened from a question: the tutor starts from the learner's own attempt.
+        if (list.length === 0) void opening(conv);
       },
       (e) => setError(errorText(e)),
     );
@@ -106,7 +112,15 @@ export default function LearnPage() {
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages]);
+  }, [messages, nudge]);
+
+  useEffect(() => {
+    setNudge(false);
+    const last = messages.at(-1);
+    if (!active || sending || listening || text.trim() || !last || last.role !== "assistant" || last.live) return;
+    const t = window.setTimeout(() => setNudge(true), 40_000);
+    return () => window.clearTimeout(t);
+  }, [active, sending, listening, text, messages]);
 
   async function open(conv: Conversation) {
     setError(null);
@@ -116,13 +130,15 @@ export default function LearnPage() {
     setMessages(detail.messages);
   }
 
-  async function startSubject(subject: Subject) {
+  /** A new session; `open`: the tutor speaks first (otherwise the caller sends the first message). */
+  async function startSubject(subject: Subject, open = true) {
     setError(null);
     const conv = await api.createConversation(subject);
     setActive(conv);
     setMessages([]);
     act("chao");
     setConversations((c) => [conv, ...c]);
+    if (open) void opening(conv);
     return conv;
   }
 
@@ -130,7 +146,7 @@ export default function LearnPage() {
   async function takeSuggestion(s: TodaySuggestion) {
     if (s.homework_id) return router.push(`/bai-tap/${s.homework_id}`);
     try {
-      const conv = await startSubject(s.subject);
+      const conv = await startSubject(s.subject, !s.prompt);
       if (s.prompt) void send(undefined, s.prompt, conv);
     } catch (err) {
       setError(errorText(err));
@@ -174,13 +190,41 @@ export default function LearnPage() {
     };
     const reply: LiveMessage = { ...userMsg, id: `live-${now}`, role: "assistant", content: "", live: true, toolStates: [] };
     setMessages((m) => [...m, userMsg, reply]);
+    await runReply((on) => streamMessage(conv.id, value, on), reply.id);
+    if (!conv.title) setConversations((list) => list.map((c) => (c.id === conv.id ? { ...c, title: value.slice(0, 80) } : c)));
+  }
+
+  /** The tutor speaks first in a new session (backend coach.py): no turn of the learner's is used. */
+  async function opening(conv: Conversation) {
+    setSending(true);
+    setError(null);
+    const now = new Date().toISOString();
+    const reply: LiveMessage = {
+      id: `live-${now}`,
+      role: "assistant",
+      content: "",
+      tools: [],
+      tier: null,
+      reported_wrong: false,
+      created_at: now,
+      live: true,
+      toolStates: [],
+    };
+    setMessages((m) => [...m, reply]);
+    await runReply((on) => streamOpening(conv.id, on), reply.id);
+  }
+
+  /** Shows a streamed tutor reply as it arrives. */
+  async function runReply(stream: (on: (e: StreamEvent) => void) => Promise<void>, replyId: string) {
+    setNudge(false);
     act("dang-nghi");
     let talkingSince = 0;
+    let finished = false;
     const patch = (fn: (m: LiveMessage) => LiveMessage) =>
-      setMessages((list) => list.map((m) => (m.id === reply.id || (m.live && m.role === "assistant") ? fn(m) : m)));
+      setMessages((list) => list.map((m) => (m.id === replyId || (m.live && m.role === "assistant") ? fn(m) : m)));
 
     try {
-      await streamMessage(conv.id, value, (ev) => {
+      await stream((ev) => {
         if (ev.type === "start") patch((m) => ({ ...m, tier: ev.tier }));
         else if (ev.type === "delta") {
           if (!talkingSince) {
@@ -195,6 +239,7 @@ export default function LearnPage() {
             return { ...m, toolStates: [...others, { name: ev.name, label: ev.label, status: ev.status, output: ev.output }] };
           });
         else if (ev.type === "done") {
+          finished = true;
           patch((m) => ({
             ...m,
             id: ev.message_id,
@@ -207,12 +252,17 @@ export default function LearnPage() {
           if (left > 0) window.setTimeout(() => setMood((m) => (m === "dang-noi" ? "idle" : m)), left);
           else act("idle");
         } else if (ev.type === "error") {
+          finished = true;
           act("idle");
           setError(errorText(new ApiError(503, ev.code)));
           setMessages((list) => list.filter((m) => !m.live));
         }
       });
-      if (!conv.title) setConversations((list) => list.map((c) => (c.id === conv.id ? { ...c, title: value.slice(0, 80) } : c)));
+      if (!finished) {
+        // Nothing came (the session had already started, or no AI turns are left).
+        act("idle");
+        setMessages((list) => list.filter((m) => !m.live));
+      }
     } catch (err) {
       setError(errorText(err));
       setMessages((list) => list.filter((m) => !m.live));
@@ -307,6 +357,7 @@ export default function LearnPage() {
                       ))}
                     </div>
                   )}
+                  {nudge && !sending && <Nudge onAsk={(a) => void send(undefined, a)} />}
                   <div ref={bottom} />
                 </div>
               </div>
@@ -539,6 +590,29 @@ function PickSubject({
               {s.name}
             </div>
             <div className="text-sm text-sub">{s.hint}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const NUDGE_ASKS = ["Gợi ý cho mình một chút", "Mình chưa hiểu đề", "Giải thích cách khác giúp mình"];
+
+/** Shown when the learner has not answered the tutor for a while: help is one tap away. No AI call
+ *  until they tap; the tapped words go to the tutor like typed ones. */
+function Nudge({ onAsk }: { onAsk: (text: string) => void }) {
+  return (
+    <div className="ml-[52px] rounded-2xl border border-violet-100 bg-violet-50 p-4">
+      <p className="font-semibold">Bạn đang suy nghĩ à? Cứ từ từ nhé. Nếu thấy khó, bấm một nút để Học cùng giúp tiếp.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {NUDGE_ASKS.map((a) => (
+          <button
+            key={a}
+            onClick={() => onAsk(a)}
+            className="rounded-full border border-violet-100 bg-white px-4 py-2 text-sm font-semibold text-violet transition hover:brightness-95"
+          >
+            {a}
           </button>
         ))}
       </div>

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/chat/rich-text";
 import { applyKey, type KeyPress, MathKeyboard } from "@/components/learn/math-keyboard";
 import { Mascot } from "@/components/mascot";
+import { Figure } from "@/components/visuals/geometry";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
 import { type AttemptResult, api, errorText, type Item, type Mastery, type Passage, REASON_TEXT, type Solution } from "@/lib/api";
@@ -242,6 +243,7 @@ export function ExercisePlayer({
         <div className="text-[22px] leading-relaxed font-bold">
           <RichText text={item.prompt} />
         </div>
+        {item.figure && <Figure spec={item.figure} className="mx-auto mt-4 max-w-[520px]" />}
         {item.answer_format && !isChoice && <p className="mt-4 text-sm text-sub">Gợi ý định dạng: {item.answer_format}</p>}
 
         {isChoice ? (
@@ -440,6 +442,7 @@ function ResultView({
           <div className="mb-3 font-bold">Bài làm của bạn</div>
           <Row n={1} label="Đề bài">
             <RichText text={item.prompt} />
+            {item.figure && <Figure spec={item.figure} className="mt-2 max-w-[360px]" />}
           </Row>
           {shown.steps.map((s, i) => {
             const n = i + 1;
