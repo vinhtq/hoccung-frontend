@@ -81,3 +81,56 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
+
+/* Rewards (components/fun/reward-layer.tsx): confetti falling, the "+1 ⭐" popping in, a new sticker. */
+@keyframes hc-fall {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--drift, 0), 105vh) rotate(720deg);
+    opacity: 0.9;
+  }
+}
+.hc-confetti {
+  animation: hc-fall 1.9s cubic-bezier(0.25, 0.6, 0.45, 1) forwards;
+}
+@keyframes hc-pop {
+  0% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.hc-pop {
+  animation: hc-pop 0.35s ease-out both;
+}
+@keyframes hc-wiggle {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  25% {
+    transform: rotate(-10deg) scale(1.1);
+  }
+  75% {
+    transform: rotate(10deg) scale(1.1);
+  }
+}
+.hc-wiggle {
+  display: inline-block;
+  animation: hc-wiggle 0.9s ease-in-out 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hc-pop,
+  .hc-wiggle {
+    animation: none;
+  }
+}

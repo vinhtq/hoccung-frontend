@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/chat/rich-text";
 import { applyKey, type KeyPress, MathKeyboard } from "@/components/learn/math-keyboard";
 import { Mascot } from "@/components/mascot";
+import { celebrate } from "@/lib/celebrate";
 import { Figure } from "@/components/visuals/geometry";
 import { Button } from "@/components/ui/button";
 import { Card, Notice } from "@/components/ui/card";
@@ -154,6 +155,7 @@ export function ExercisePlayer({
       setDone(r.done);
       if (r.solution) setSolution(r.solution);
       setView("result");
+      celebrate(r.reward);
       onAnswered?.(r);
     } catch (e) {
       setNotice({ tone: "bad", text: errorText(e) });

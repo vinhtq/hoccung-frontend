@@ -15,6 +15,27 @@ export type Profile = {
   school_level?: "primary" | "lower_secondary" | "upper_secondary";
   /** Textbook series of the learner's school (kntt | ctst | cd). */
   book_series?: BookSeries;
+  /** Stars, confetti and stickers: on for lớp 1–5 unless a parent turned them off. */
+  fun_effects?: boolean;
+  stars?: number;
+};
+
+/** A star for a right answer; every few stars a sticker for the album. */
+export type Reward = {
+  added: number;
+  stars: number;
+  next_sticker_in: number;
+  sticker: Sticker | null;
+  /** Show the effects (confetti, sound, star counter) for this learner. */
+  fun: boolean;
+};
+export type Sticker = { id: string; emoji: string; name: string };
+export type Album = {
+  fun: boolean;
+  stars: number;
+  next_sticker_in: number;
+  stars_per_sticker: number;
+  stickers: (Sticker & { count: number })[];
 };
 
 export type BookSeries = "kntt" | "ctst" | "cd";
@@ -153,6 +174,7 @@ export type AttemptResult =
       done: boolean;
       mastery: Mastery;
       solution?: Solution;
+      reward?: Reward | null;
     };
 
 export type HomeworkSummary = {
@@ -304,6 +326,7 @@ export type StreamEvent =
   | { type: "start"; user_message_id: string; tier: "full" | "saver" }
   | { type: "delta"; text: string }
   | { type: "tool"; name: string; label: string; status: "running" | "done"; output?: string }
+  | ({ type: "reward" } & Reward)
   | { type: "done"; message_id: string; budget: Budget }
   | { type: "error"; code: string };
 
@@ -400,7 +423,13 @@ export const api = {
     post<Profile>("/profiles", body),
   updateProfile: (
     id: string,
-    body: { display_name: string; birth_year: number; grade: number | null; book_series: BookSeries },
+    body: {
+      display_name: string;
+      birth_year: number;
+      grade: number | null;
+      book_series: BookSeries;
+      fun_effects?: boolean;
+    },
   ) =>
     request<Profile>(`/profiles/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   /** Soft delete: the profile leaves the list; the server keeps its data. */
@@ -408,6 +437,7 @@ export const api = {
   activateProfile: (id: string) => post<Profile>(`/profiles/${id}/activate`),
   deactivateProfile: () => post<{ ok: boolean }>("/profiles/deactivate"),
   budget: () => request<Budget>("/budget"),
+  rewards: () => request<Album>("/rewards"),
   /** Recent chats, newest first, CHAT_PAGE at a time; `before` = the last one's updated_at. */
   conversations: (before?: string) =>
     request<Conversation[]>(before ? `/conversations?before=${encodeURIComponent(before)}` : "/conversations"),

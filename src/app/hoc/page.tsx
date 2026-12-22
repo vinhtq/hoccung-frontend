@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { RichText, suggestionsOf } from "@/components/chat/rich-text";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { Mascot, type Mood, preloadMascot } from "@/components/mascot";
+import { celebrate } from "@/lib/celebrate";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/card";
 import {
@@ -71,7 +72,7 @@ export default function LearnPage() {
   }, []);
   const asleep = mood === "buon-ngu" || mood === "ngu";
 
-  useEffect(() => preloadMascot("idle", "chao", "dang-nghi", "dang-noi"), []);
+  useEffect(() => preloadMascot("idle", "chao", "dang-nghi", "dang-noi", "vui-mung"), []);
 
   useEffect(() => {
     if (budget?.tier === null) act("buon-ngu");
@@ -264,6 +265,7 @@ export default function LearnPage() {
     act("dang-nghi");
     let talkingSince = 0;
     let finished = false;
+    let rewarded = false;
     const patch = (fn: (m: LiveMessage) => LiveMessage) =>
       setMessages((list) => list.map((m) => (m.id === replyId || (m.live && m.role === "assistant") ? fn(m) : m)));
 
@@ -282,7 +284,10 @@ export default function LearnPage() {
             const others = (m.toolStates ?? []).filter((t) => !(t.name === ev.name && t.status === "running"));
             return { ...m, toolStates: [...others, { name: ev.name, label: ev.label, status: ev.status, output: ev.output }] };
           });
-        else if (ev.type === "done") {
+        else if (ev.type === "reward") {
+          rewarded = ev.fun;
+          celebrate(ev);
+        } else if (ev.type === "done") {
           finished = true;
           patch((m) => ({
             ...m,
@@ -293,7 +298,8 @@ export default function LearnPage() {
           setBudget(ev.budget);
           // Short answers arrive at once: let him talk for a moment before going quiet.
           const left = talkingSince ? 1500 - (Date.now() - talkingSince) : 0;
-          if (left > 0) window.setTimeout(() => setMood((m) => (m === "dang-noi" ? "idle" : m)), left);
+          if (rewarded) act("vui-mung"); // a right answer: he cheers
+          else if (left > 0) window.setTimeout(() => setMood((m) => (m === "dang-noi" ? "idle" : m)), left);
           else act("idle");
         } else if (ev.type === "error") {
           finished = true;

@@ -126,6 +126,7 @@ function ProfileForm({
   const [year, setYear] = useState(existing ? String(existing.birth_year) : "");
   const [grade, setGrade] = useState(existing?.grade ? String(existing.grade) : "");
   const [series, setSeries] = useState<BookSeries>(existing?.book_series ?? "kntt");
+  const [fun, setFun] = useState(existing?.fun_effects ?? true);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +148,8 @@ function ProfileForm({
         grade: grade ? Number(grade) : null,
         book_series: series,
       };
-      if (existing) await api.updateProfile(existing.id, body);
+      // Sent only when changed: left alone, it follows the grade (on for lớp 1–5).
+      if (existing) await api.updateProfile(existing.id, fun !== existing.fun_effects ? { ...body, fun_effects: fun } : body);
       else await api.createProfile(body);
       onDone();
     } catch (err) {
@@ -224,6 +226,22 @@ function ProfileForm({
             </select>
             <p className="mt-1 text-xs text-sub">Học cùng gợi ý bài theo đúng thứ tự của bộ sách này.</p>
           </div>
+          {existing && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3">
+              <input
+                type="checkbox"
+                className="mt-1 h-4 w-4 accent-violet-600"
+                checked={fun}
+                onChange={(e) => setFun(e.target.checked)}
+              />
+              <span>
+                <span className="block text-sm font-semibold">Hiệu ứng vui khi trả lời đúng</span>
+                <span className="block text-xs text-sub">
+                  Sao ⭐, pháo giấy, tiếng «ting» và sticker sưu tập. Mặc định bật cho lớp 1–5.
+                </span>
+              </span>
+            </label>
+          )}
           {error && <Notice tone="bad">{error}</Notice>}
           <div className="flex gap-3 pt-2">
             <Button type="button" variant="secondary" className="flex-1" onClick={onCancel}>

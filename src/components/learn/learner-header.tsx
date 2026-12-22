@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { RewardLayer } from "@/components/fun/reward-layer";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { api, type Profile } from "@/lib/api";
@@ -40,6 +41,7 @@ export function LearnerHeader({ profile, children }: { profile: Profile; childre
       </nav>
       <div className="flex-1" />
       {children}
+      <RewardLayer initialStars={profile.stars ?? 0} fun={profile.fun_effects ?? profile.school_level === "primary"} />
       <span className="hidden text-sm font-semibold lg:inline">{profile.display_name}</span>
       <Button
         variant="secondary"
