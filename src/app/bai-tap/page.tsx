@@ -15,7 +15,10 @@ import {
   errorText,
   type HomeworkDetail,
   type HomeworkIn,
+  type HomeworkPage,
+  type HomeworkRow,
   type HomeworkSummary,
+  type HomeworkView,
   type Profile,
   practiceSubjectsFor,
   type Subject,
@@ -24,13 +27,30 @@ import {
 import { cn } from "@/lib/cn";
 import { useLearner } from "@/lib/use-learner";
 
-type Filter = "all" | "open" | "overdue" | "done";
+type Filter = HomeworkView;
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "Tất cả" },
   { id: "open", label: "Cần làm" },
   { id: "overdue", label: "Quá hạn" },
   { id: "done", label: "Đã xong" },
+  { id: "archived", label: "Lưu trữ" },
 ];
+const PAGE = 20;
+
+/** The heading of the time group a set falls in: by when it was finished in "Đã xong" / "Lưu trữ",
+ *  by when it was made elsewhere. "Cần làm" and "Quá hạn" are by due date, without groups. */
+function groupOf(h: HomeworkRow, filter: Filter): string | null {
+  if (filter === "open" || filter === "overdue") return null;
+  const at = new Date((filter === "done" || filter === "archived" ? h.finished_at : null) ?? h.created_at);
+  const startOfWeek = new Date();
+  startOfWeek.setHours(0, 0, 0, 0);
+  startOfWeek.setDate(startOfWeek.getDate() - ((startOfWeek.getDay() + 6) % 7)); // Monday
+  if (at >= startOfWeek) return "Tuần này";
+  if (at >= new Date(startOfWeek.getTime() - 7 * 86_400_000)) return "Tuần trước";
+  const now = new Date();
+  if (at.getMonth() === now.getMonth() && at.getFullYear() === now.getFullYear()) return "Đầu tháng này";
+  return `Tháng ${at.getMonth() + 1}/${at.getFullYear()}`;
+}
 
 function dueText(h: HomeworkSummary) {
   if (h.status === "done") return "Đã xong";
@@ -47,8 +67,13 @@ function dueText(h: HomeworkSummary) {
 export default function HomeworkList() {
   const { profile } = useLearner();
   const router = useRouter();
-  const [list, setList] = useState<HomeworkSummary[] | null>(null);
+  const [list, setList] = useState<HomeworkRow[] | null>(null);
+  const [counts, setCounts] = useState<HomeworkPage["counts"] | null>(null);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [q, setQ] = useState(""); // the search sent, a moment after typing stops
+  const [loadingMore, setLoadingMore] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<HomeworkDetail | null>(null);
   const [building, setBuilding] = useState(false);
@@ -59,15 +84,43 @@ export default function HomeworkList() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const t = setTimeout(() => setQ(query.trim()), 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  // A tab or a search starts the list again from its first page.
+  useEffect(() => {
     if (!profile) return;
-    api.homework().then(
-      (l) => {
-        setList(l);
-        setSelected((s) => s ?? l.find((h) => h.status !== "done")?.id ?? l[0]?.id ?? null);
+    let live = true;
+    setList(null);
+    api.browseHomework({ view: filter, q, limit: PAGE }).then(
+      (p) => {
+        if (!live) return;
+        setList(p.items);
+        setCounts(p.counts);
+        setNextOffset(p.next_offset);
+        setSelected((s) => (s && p.items.some((h) => h.id === s) ? s : (p.items[0]?.id ?? null)));
       },
-      (e) => setError(errorText(e)),
+      (e) => live && setError(errorText(e)),
     );
-  }, [profile]);
+    return () => {
+      live = false;
+    };
+  }, [profile, filter, q]);
+
+  async function more() {
+    if (nextOffset === null) return;
+    setLoadingMore(true);
+    try {
+      const p = await api.browseHomework({ view: filter, q, offset: nextOffset, limit: PAGE });
+      setList((l) => [...(l ?? []), ...p.items.filter((h) => !(l ?? []).some((x) => x.id === h.id))]);
+      setNextOffset(p.next_offset);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   useEffect(() => {
     setDetail(null);
@@ -97,11 +150,29 @@ export default function HomeworkList() {
     }
   }
 
+  // Soft delete of a set made by mistake; the answers already given stay in the progress.
+  async function remove(hw: HomeworkSummary) {
+    if (!window.confirm(`Xoá phiếu bài tập này?\n${hw.title}`)) return;
+    try {
+      await api.deleteHomework(hw.id);
+      const rest = (list ?? []).filter((h) => h.id !== hw.id);
+      setList(rest);
+      setCounts((c) => {
+        if (!c) return c;
+        const row = list?.find((h) => h.id === hw.id);
+        const tab: HomeworkView = row?.archived ? "archived" : hw.status;
+        return { ...c, [tab]: c[tab] - 1, all: row?.archived ? c.all : c.all - 1 };
+      });
+      setSelected(rest[0]?.id ?? null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+
   if (!profile) return <div className="min-h-dvh" />;
-  const count_ = (f: Filter) => (list ?? []).filter((h) => f === "all" || h.status === f).length;
-  const shown = (list ?? []).filter((h) => filter === "all" || h.status === filter);
-  const waiting = count_("open");
-  const overdue = count_("overdue");
+  const shown = list ?? [];
+  const waiting = counts?.open ?? 0;
+  const overdue = counts?.overdue ?? 0;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -111,7 +182,7 @@ export default function HomeworkList() {
           <div className="flex-1">
             <h1 className="text-[26px] font-extrabold">Bài tập</h1>
             <p className="mt-1 text-sm text-sub">
-              {list ? `${waiting} bài đang chờ · ${overdue} bài quá hạn` : "…"}
+              {counts ? `${waiting} bài đang chờ · ${overdue} bài quá hạn` : "…"}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -151,7 +222,15 @@ export default function HomeworkList() {
           </Notice>
         )}
 
-        <div className="mt-5 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm theo tên phiếu hoặc chủ đề…"
+            aria-label="Tìm phiếu bài tập"
+            className="h-10 w-full rounded-full border border-line bg-white px-4 text-sm focus:border-violet focus:outline-none sm:w-72"
+          />
           {FILTERS.map((f) => (
             <button
               key={f.id}
@@ -161,7 +240,8 @@ export default function HomeworkList() {
                 filter === f.id ? "bg-ink text-white" : "border border-line bg-white text-sub hover:text-ink",
               )}
             >
-              {f.label} · {count_(f.id)}
+              {f.label}
+              {counts ? ` · ${counts[f.id]}` : ""}
             </button>
           ))}
         </div>
@@ -171,14 +251,23 @@ export default function HomeworkList() {
             {list === null && !error && <div className="h-32 animate-pulse rounded-[20px] bg-white" />}
             {list && shown.length === 0 && (
               <p className="rounded-[20px] bg-white p-6 text-sm text-sub">
-                Không có bài nào ở đây. Tạo một bài luyện mới để bắt đầu nhé!
+                {q
+                  ? `Không tìm thấy phiếu nào với «${q}».`
+                  : filter === "archived"
+                    ? "Phiếu đã xong quá 30 ngày sẽ tự chuyển vào đây."
+                    : "Không có bài nào ở đây. Tạo một bài luyện mới để bắt đầu nhé!"}
               </p>
             )}
-            {shown.map((h) => {
+            {shown.map((h, i) => {
               const subject = subjectById(h.subject, profile);
+              const group = groupOf(h, filter);
+              const newGroup = group !== null && (i === 0 || groupOf(shown[i - 1], filter) !== group);
               return (
+                <div key={h.id}>
+                {newGroup && (
+                  <div className="mb-2 mt-4 text-xs font-bold tracking-wide text-sub uppercase first:mt-0">{group}</div>
+                )}
                 <button
-                  key={h.id}
                   onClick={() => setSelected(h.id)}
                   className={cn(
                     "flex w-full items-center gap-4 rounded-[20px] border bg-white p-4 text-left transition",
@@ -207,18 +296,24 @@ export default function HomeworkList() {
                     {h.done}/{h.total}
                   </span>
                 </button>
+                </div>
               );
             })}
+            {nextOffset !== null && (
+              <Button variant="secondary" className="w-full" disabled={loadingMore} onClick={() => void more()}>
+                {loadingMore ? "Đang tải…" : "Xem thêm"}
+              </Button>
+            )}
           </div>
 
-          {detail && <DetailPanel hw={detail} learner={profile} />}
+          {detail && <DetailPanel hw={detail} learner={profile} onDelete={() => void remove(detail)} />}
         </div>
       </main>
     </div>
   );
 }
 
-function DetailPanel({ hw, learner }: { hw: HomeworkDetail; learner: Profile | null }) {
+function DetailPanel({ hw, learner, onDelete }: { hw: HomeworkDetail; learner: Profile | null; onDelete: () => void }) {
   const next = hw.items.findIndex((i) => !i.state?.done);
   const skills = [...new Set(hw.items.map((i) => i.skill_name))];
   return (
@@ -226,7 +321,8 @@ function DetailPanel({ hw, learner }: { hw: HomeworkDetail; learner: Profile | n
       <div className="text-xs font-bold text-violet">{subjectById(hw.subject, learner).name}</div>
       <h2 className="mt-1 text-xl font-extrabold">{hw.title}</h2>
       <p className="mt-1 text-xs text-sub">
-        Giao bởi: {hw.created_by === "parent" ? "phụ huynh" : "Học cùng (bạn tự tạo)"} · phụ huynh xem được kết quả
+        Giao bởi: {hw.created_by === "parent" ? "phụ huynh" : hw.created_by === "tutor" ? "Học cùng" : "bạn tự tạo"} ·
+        phụ huynh xem được kết quả
       </p>
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div className="rounded-xl bg-bg p-3">
@@ -268,6 +364,11 @@ function DetailPanel({ hw, learner }: { hw: HomeworkDetail; learner: Profile | n
       <Link href={`/bai-tap/${hw.id}`} className="mt-5 block">
         <Button className="w-full">{next < 0 ? "Xem lại bài làm" : `Tiếp tục làm · Câu ${next + 1}`}</Button>
       </Link>
+      {hw.created_by !== "parent" && (
+        <button onClick={onDelete} className="mt-3 w-full text-center text-sm font-semibold text-bad hover:underline">
+          Xoá phiếu này
+        </button>
+      )}
     </Card>
   );
 }

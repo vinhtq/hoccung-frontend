@@ -146,7 +146,7 @@ export type Item = {
   subject: Subject;
   skill: string;
   skill_name: string;
-  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice" | "quantity" | "text";
+  kind: "number" | "expression" | "set" | "pair" | "inequality" | "choice" | "quantity" | "text" | "time";
   prompt: string;
   choices: string[] | null;
   answer_format: string | null;
@@ -156,6 +156,8 @@ export type Item = {
   /** the picture the question is about (drawn under it) */
   figure?: FigureSpec | null;
   steps: boolean;
+  /** keys the answer needs beyond the digits ("giờ", "phút", ":", "cm²"); the keypad adds the ones it lacks */
+  keys?: { label: string; insert?: string }[];
   difficulty: number;
   reason?: PickReason;
   state?: ItemState;
@@ -181,7 +183,7 @@ export type HomeworkSummary = {
   id: string;
   title: string;
   subject: Subject;
-  created_by: "learner" | "parent";
+  created_by: "learner" | "tutor" | "parent";
   due_at: string;
   created_at: string;
   total: number;
@@ -191,6 +193,10 @@ export type HomeworkSummary = {
 };
 
 export type HomeworkDetail = HomeworkSummary & { items: Item[] };
+
+export type HomeworkView = "all" | "open" | "overdue" | "done" | "archived";
+export type HomeworkRow = HomeworkSummary & { finished_at: string | null; archived: boolean; topics: string[] };
+export type HomeworkPage = { items: HomeworkRow[]; counts: Record<HomeworkView, number>; next_offset: number | null };
 
 export type SkillInfo = {
   code: string;
@@ -455,7 +461,12 @@ export const api = {
   askTutor: (itemId: string) => post<Conversation>(`/items/${itemId}/ask`),
   reportItem: (itemId: string) => post<{ ok: boolean }>(`/items/${itemId}/report`),
   homework: () => request<HomeworkSummary[]>("/homework"),
+  browseHomework: (p: { view: HomeworkView; q?: string; offset?: number; limit?: number }) =>
+    request<HomeworkPage>(
+      `/homework/browse?${new URLSearchParams({ view: p.view, q: p.q ?? "", offset: String(p.offset ?? 0), limit: String(p.limit ?? 20) })}`,
+    ),
   homeworkDetail: (id: string) => request<HomeworkDetail>(`/homework/${id}`),
+  deleteHomework: (id: string) => request<{ ok: boolean }>(`/homework/${id}`, { method: "DELETE" }),
   createHomework: (body: HomeworkIn) => post<HomeworkDetail>("/homework", body),
   book: (subject: Subject = "math") => request<Book>(`/learning/chapters?subject=${subject}`),
   /** "Trên lớp đang học chương…"; null goes back to the school calendar. */
@@ -481,6 +492,9 @@ export const api = {
     request<TutorNote[]>(`/parent/profiles/${profileId}/notes/${index}`, { method: "DELETE" }),
   parentBook: (profileId: string, subject: Subject = "math") =>
     request<Book>(`/parent/profiles/${profileId}/chapters?subject=${subject}`),
+  childHomework: (profileId: string) => request<HomeworkSummary[]>(`/parent/profiles/${profileId}/homework`),
+  deleteChildHomework: (profileId: string, id: string) =>
+    request<{ ok: boolean }>(`/parent/profiles/${profileId}/homework/${id}`, { method: "DELETE" }),
   assignHomework: (profileId: string, body: HomeworkIn) =>
     post<HomeworkSummary & { profile_id: string }>(`/parent/profiles/${profileId}/homework`, body),
   adminOverview: () =>
@@ -588,7 +602,7 @@ export const subjectsFor = (learner?: Profile | null): SubjectInfo[] =>
   SUBJECTS.filter((s) => !learner?.subjects || learner.subjects.includes(s.id)).map((s) => subjectById(s.id, learner));
 
 /** Subjects with a practice pack (questions graded by the backend). Chat works for all of them. */
-export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics", "chemistry", "literature"];
+export const PRACTICE_SUBJECTS: Subject[] = ["math", "physics", "chemistry", "literature", "english"];
 
 export const practiceSubjectsFor = (learner?: Profile | null): Subject[] =>
   PRACTICE_SUBJECTS.filter((id) => !learner?.subjects || learner.subjects.includes(id));
@@ -610,6 +624,7 @@ export const ERROR_TEXT: Record<string, string> = {
   item_hidden: "Câu này đã được báo sai và đang chờ kiểm tra. Mình chuyển sang câu khác nhé.",
   item_not_found: "Không tìm thấy câu hỏi này.",
   homework_not_found: "Không tìm thấy bài tập này.",
+  parent_homework: "Bài này do phụ huynh giao nên chỉ phụ huynh xoá được.",
   homework_item_not_found: "Câu này không thuộc bài tập đang làm.",
   skill_not_found: "Không tìm thấy kỹ năng này.",
   subject_not_ready: "Môn này chưa có phần luyện tập. Hiện có Toán, Vật lí, Hóa học và Ngữ văn.",

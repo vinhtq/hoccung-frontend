@@ -52,6 +52,7 @@ export default function LearnPage() {
   const [listening, setListening] = useState(false);
   const [micOk, setMicOk] = useState(false);
   const stopMic = useRef<(() => void) | null>(null);
+  const voiceRun = useRef(0); // which listening run may still write into the box
   useEffect(() => {
     setMicOk(canListen());
     return () => {
@@ -191,11 +192,15 @@ export default function LearnPage() {
   function toggleMic() {
     if (listening) return stopMic.current?.();
     const before = text.trim();
+    const run = ++voiceRun.current;
     setListening(true);
     setError(null);
     if (asleep) act("chao");
     stopMic.current = listen(
-      (words) => setText([before, words].filter(Boolean).join(" ")),
+      // Words heard after the message was sent are dropped, or they would come back into the box.
+      (words) => {
+        if (run === voiceRun.current) setText([before, words].filter(Boolean).join(" "));
+      },
       (err) => {
         setListening(false);
         stopMic.current = null;
@@ -209,6 +214,7 @@ export default function LearnPage() {
     e?.preventDefault();
     const value = (typed ?? text).trim();
     if (!value || !conv || sending) return;
+    voiceRun.current++;
     stopMic.current?.();
     setSending(true);
     setError(null);

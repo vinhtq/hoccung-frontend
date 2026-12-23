@@ -4,7 +4,7 @@ import { Flag, MessageCircleQuestion, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { RichText } from "@/components/chat/rich-text";
-import { applyKey, type KeyPress, MathKeyboard } from "@/components/learn/math-keyboard";
+import { applyKey, type KeyPress, MathKeyboard, padFor } from "@/components/learn/math-keyboard";
 import { Mascot } from "@/components/mascot";
 import { celebrate } from "@/lib/celebrate";
 import { Figure } from "@/components/visuals/geometry";
@@ -24,6 +24,7 @@ const KIND_LABEL: Record<Item["kind"], string> = {
   choice: "Chọn đáp án",
   quantity: "Tính đại lượng",
   text: "Điền từ",
+  time: "Xem đồng hồ",
 };
 
 const ORIGIN_TEXT: Record<Passage["origin"], string> = {
@@ -113,7 +114,8 @@ export function ExercisePlayer({
   const isChoice = item.kind === "choice";
   const isText = item.kind === "text";
   // Ngữ văn options are words or sentences: one per row, full width.
-  const longChoices = isChoice && (item.subject === "literature" || (item.choices ?? []).some((c) => c.length > 14));
+  const longChoices =
+    isChoice && (item.subject === "literature" || (item.choices ?? []).some((c) => c.length > 14));
   const values = [answer, ...steps];
   const setValue = (i: number, v: string) =>
     i === 0 ? setAnswer(v) : setSteps((s) => s.map((x, j) => (j === i - 1 ? v : x)));
@@ -336,7 +338,9 @@ export function ExercisePlayer({
                 item.kind === "quantity"
                   ? `Đáp số kèm đơn vị, ví dụ 30 ${item.units?.[0] ?? ""}`
                   : isText
-                    ? "Gõ từ hoặc cụm từ, có dấu…"
+                    ? item.subject === "english"
+                      ? "Gõ từ tiếng Anh…"
+                      : "Gõ từ hoặc cụm từ, có dấu…"
                     : "Đáp án…"
               }
               aria-label="Đáp án"
@@ -351,7 +355,9 @@ export function ExercisePlayer({
         )}
       </Card>
 
-      {!isChoice && !isText && <MathKeyboard onKey={onKey} disabled={busy} units={item.units} />}
+      {!isChoice && !isText && (
+        <MathKeyboard onKey={onKey} disabled={busy} units={item.units} extra={item.keys} {...padFor(item.skill, item.kind)} />
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         {actions}
@@ -417,8 +423,8 @@ function ResultView({
         ? "Chưa đúng, và đã hết lượt thử"
         : "Chưa đúng rồi";
   const due = daysUntil(mastery?.due_at ?? null);
-  // Ngữ văn keys are words, checked against the answer list (not maths, not SymPy).
-  const words = item.subject === "literature";
+  // Ngữ văn and Tiếng Anh keys are words, checked against the answer list (not maths, not SymPy).
+  const words = item.subject === "literature" || item.subject === "english";
   const checked = words ? "Đã đối chiếu đáp án" : "Đã kiểm tra bằng SymPy";
   // The grader starts with "Chính xác!" / "Chưa đúng rồi."; the headline already says that.
   const detail = shown.feedback.replace(/^(Chính xác!|Chưa đúng rồi\.)\s*/, "");

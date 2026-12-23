@@ -69,45 +69,103 @@ function physicsRow(units: string[]): Key[] {
   ];
 }
 
-/** On-screen maths keys for tablets; the player decides which field they type into. With
- *  `units` (physics, chemistry) the last row holds unit keys instead of "vô nghiệm" / "hoặc". */
+const BACK: Key = { label: "xóa", action: "back" };
+const LEFT: Key = { label: "←", action: "left" };
+const RIGHT: Key = { label: "→", action: "right" };
+
+export type Pad = "number" | "primary" | "full";
+
+/** Which keys a question needs. Young learners get only what the question can use (no π or xⁿ for
+ *  "54 + 7"): primary school maths gets digits only for a number or a time, digits and + − × ÷ = < > ( )
+ *  otherwise; lớp 6 and up, and other subjects, every key. Same rules as the iPad app. */
+export function padFor(skill: string, kind: string): { pad: Pad; grade: number } {
+  const m = /^m(\d+)\./.exec(skill);
+  const grade = m ? Number(m[1]) : 12;
+  if (!m || grade >= 6) return { pad: "full", grade };
+  return { pad: kind === "number" || kind === "time" ? "number" : "primary", grade };
+}
+
+function padKeys(pad: Pad, grade: number): { left: Key[][]; right: Key[][]; bottom: Key[] } {
+  if (pad === "number")
+    return {
+      left: [
+        [{ label: "7" }, { label: "8" }, { label: "9" }],
+        [{ label: "4" }, { label: "5" }, { label: "6" }],
+        [{ label: "1" }, { label: "2" }, { label: "3" }],
+        [{ label: "0", wide: true }, grade >= 5 ? { label: "," } : { label: "" }],
+      ],
+      right: [[BACK], [LEFT], [RIGHT], [grade >= 4 ? { label: "/" } : { label: "" }]],
+      bottom: [],
+    };
+  if (pad === "primary")
+    return {
+      left: NUMBERS,
+      right: [[{ label: "(" }, { label: ")" }], [{ label: "<" }, { label: ">" }], [BACK, { label: "/" }], [LEFT, RIGHT]],
+      bottom: [],
+    };
+  return { left: NUMBERS, right: SYMBOLS, bottom: EXTRA };
+}
+
+/** On-screen maths keys; the player decides which field they type into. With `units` (physics,
+ *  chemistry) the last row holds unit keys instead of "vô nghiệm" / "hoặc". `extra` keys from the
+ *  question ("giờ", "phút") go in a row on top when the pad lacks them. */
 export function MathKeyboard({
   onKey,
   disabled,
   units,
+  pad = "full",
+  grade = 12,
+  extra = [],
 }: {
   onKey: (k: KeyPress) => void;
   disabled?: boolean;
   units?: string[] | null;
+  pad?: Pad;
+  grade?: number;
+  extra?: Key[];
 }) {
-  const extra = units?.length ? physicsRow(units) : EXTRA;
+  const keys = padKeys(pad, grade);
+  const bottom = units?.length ? physicsRow(units) : keys.bottom;
+  const have = new Set([...keys.left.flat(), ...keys.right.flat(), ...bottom].map((k) => k.insert ?? k.label));
+  const more = extra.filter((k) => !have.has(k.insert ?? k.label)).slice(0, 6);
+  const block = (rows: Key[][], tone: "light" | "soft") => (
+    <div className="grid gap-2">
+      {rows.map((row, i) => (
+        <div key={i} className="flex gap-2">
+          {row.map((k, j) =>
+            k.label || k.action ? (
+              <KeyButton key={k.label + j} k={k} onKey={onKey} disabled={disabled} tone={tone} />
+            ) : (
+              <span key={j} className="flex-1" />
+            ),
+          )}
+        </div>
+      ))}
+    </div>
+  );
   return (
-    <div className="rounded-[20px] bg-[#f1f0f6] p-4" aria-label={units?.length ? "Bàn phím số và đơn vị" : "Bàn phím toán"}>
-      <div className="grid gap-2 sm:grid-cols-2 sm:gap-3">
-        <div className="grid gap-2">
-          {NUMBERS.map((row, i) => (
-            <div key={i} className="flex gap-2">
-              {row.map((k) => (
-                <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="light" />
-              ))}
-            </div>
+    <div
+      className={cn("mx-auto w-full rounded-[20px] bg-[#f1f0f6] p-4", pad === "number" ? "max-w-[520px]" : pad === "primary" && "max-w-[760px]")}
+      aria-label={units?.length ? "Bàn phím số và đơn vị" : "Bàn phím toán"}
+    >
+      {more.length > 0 && (
+        <div className="mb-2 flex gap-2 sm:mb-3">
+          {more.map((k) => (
+            <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="unit" />
           ))}
         </div>
-        <div className="grid gap-2">
-          {SYMBOLS.map((row, i) => (
-            <div key={i} className="flex gap-2">
-              {row.map((k) => (
-                <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone="soft" />
-              ))}
-            </div>
+      )}
+      <div className={cn("grid gap-2 sm:gap-3", pad === "number" ? "grid-cols-[3fr_1fr]" : "sm:grid-cols-2")}>
+        {block(keys.left, "light")}
+        {block(keys.right, "soft")}
+      </div>
+      {bottom.length > 0 && (
+        <div className="mt-2 flex gap-2 sm:mt-3">
+          {bottom.map((k) => (
+            <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone={units?.length && k.insert?.startsWith(" ") ? "unit" : "soft"} />
           ))}
         </div>
-      </div>
-      <div className="mt-2 flex gap-2 sm:mt-3">
-        {extra.map((k) => (
-          <KeyButton key={k.label} k={k} onKey={onKey} disabled={disabled} tone={units?.length && k.insert?.startsWith(" ") ? "unit" : "soft"} />
-        ))}
-      </div>
+      )}
     </div>
   );
 }

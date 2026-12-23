@@ -73,7 +73,10 @@ export function WorksheetBuilder({
   onCreate: (body: HomeworkIn) => void;
 }) {
   const [mode, setMode] = useState<"auto" | "topics">(preset ? "topics" : "auto");
-  const [picked, setPicked] = useState<string[]>(preset ? [preset] : []);
+  // Picks are kept per chapter ("group|code"): the "Ôn tập" chapters repeat earlier chapters' topics, and
+  // dropping one chapter must not drop what was picked in another.
+  const [sel, setSel] = useState<string[]>(preset ? [`preset|${preset}`] : []);
+  const picked = useMemo(() => [...new Set(sel.map((k) => k.slice(k.indexOf("|") + 1)))], [sel]);
   const [count, setCount] = useState(10);
   const [difficulty, setDifficulty] = useState<HomeworkDifficulty>("auto");
   const [due, setDue] = useState(7);
@@ -86,7 +89,7 @@ export function WorksheetBuilder({
   useEffect(() => {
     if (!preset) return;
     setMode("topics");
-    setPicked((p) => (p.includes(preset) ? p : [preset, ...p].slice(0, MAX_TOPICS)));
+    setSel((p) => (p.some((k) => k.endsWith(`|${preset}`)) ? p : [`preset|${preset}`, ...p]));
   }, [preset]);
 
   useEffect(() => {
@@ -96,17 +99,33 @@ export function WorksheetBuilder({
 
   // A new subject: start again from the preset topic.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only on a subject change
-  useEffect(() => setPicked(preset ? [preset] : []), [subject]);
+  useEffect(() => setSel(preset ? [`preset|${preset}`] : []), [subject]);
 
-  function toggle(codes: string[]) {
+  const codeOf = (k: string) => k.slice(k.indexOf("|") + 1);
+
+  function toggle(group: string, codes: string[]) {
     setNote(null);
-    setPicked((p) => {
-      const all = codes.every((c) => p.includes(c));
-      if (all) return p.filter((c) => !codes.includes(c));
-      const next = [...p, ...codes.filter((c) => !p.includes(c))];
-      if (next.length > MAX_TOPICS) setNote(`Một phiếu có tối đa ${MAX_TOPICS} chủ đề — đã lấy ${MAX_TOPICS} chủ đề đầu.`);
-      return next.slice(0, MAX_TOPICS);
+    setSel((p) => {
+      const keys = codes.map((c) => `${group}|${c}`);
+      if (keys.every((k) => p.includes(k))) return p.filter((k) => !keys.includes(k));
+      const next = [...p];
+      const have = new Set(p.map(codeOf));
+      for (const k of keys) {
+        if (next.includes(k)) continue;
+        if (!have.has(codeOf(k)) && have.size >= MAX_TOPICS) {
+          setNote(`Một phiếu có tối đa ${MAX_TOPICS} chủ đề — đã lấy ${MAX_TOPICS} chủ đề đầu.`);
+          break;
+        }
+        next.push(k);
+        have.add(codeOf(k));
+      }
+      return next;
     });
+  }
+
+  function drop(code: string) {
+    setNote(null);
+    setSel((p) => p.filter((k) => codeOf(k) !== code));
   }
 
   const current = groups.find((g) => g.badge === "Đang học");
@@ -155,12 +174,12 @@ export function WorksheetBuilder({
         <div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {current && (
-              <button type="button" className={chip(false)} onClick={() => toggle(current.topics.map((t) => t.code))}>
+              <button type="button" className={chip(false)} onClick={() => toggle(current.key, current.topics.map((t) => t.code))}>
                 + Chương đang học
               </button>
             )}
             {previous && (
-              <button type="button" className={chip(false)} onClick={() => toggle(previous.topics.map((t) => t.code))}>
+              <button type="button" className={chip(false)} onClick={() => toggle(previous.key, previous.topics.map((t) => t.code))}>
                 + Ôn chương trước
               </button>
             )}
@@ -174,7 +193,7 @@ export function WorksheetBuilder({
                 <button
                   type="button"
                   key={c}
-                  onClick={() => toggle([c])}
+                  onClick={() => drop(c)}
                   className="rounded-full bg-violet-50 px-3 py-1 text-sm font-semibold text-violet hover:bg-violet-100"
                   title="Bỏ chủ đề này"
                 >
@@ -186,7 +205,7 @@ export function WorksheetBuilder({
           {note && <p className="mb-2 text-sm text-amber-800">{note}</p>}
           <div className="max-h-[360px] divide-y divide-line overflow-y-auto rounded-xl border border-line">
             {groups.map((g) => {
-              const all = g.topics.length > 0 && g.topics.every((t) => picked.includes(t.code));
+              const all = g.topics.length > 0 && g.topics.every((t) => sel.includes(`${g.key}|${t.code}`));
               return (
                 <div key={g.key}>
                   <div className="flex items-center gap-2 px-3 py-2.5">
@@ -209,7 +228,7 @@ export function WorksheetBuilder({
                     </button>
                     <button
                       type="button"
-                      onClick={() => toggle(g.topics.map((t) => t.code))}
+                      onClick={() => toggle(g.key, g.topics.map((t) => t.code))}
                       className="shrink-0 rounded-lg px-2 py-1 text-xs font-semibold text-violet hover:bg-violet-50"
                     >
                       {all ? "Bỏ cả chương" : "Chọn cả chương"}
@@ -218,12 +237,12 @@ export function WorksheetBuilder({
                   {open === g.key && (
                     <div className="flex flex-wrap gap-2 px-3 pb-3">
                       {g.topics.map((t) => {
-                        const on = picked.includes(t.code);
+                        const on = sel.includes(`${g.key}|${t.code}`);
                         return (
                           <button
                             type="button"
                             key={t.code}
-                            onClick={() => toggle([t.code])}
+                            onClick={() => toggle(g.key, [t.code])}
                             className={cn(
                               "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-left text-sm",
                               on ? "border-violet bg-violet-50 font-semibold text-violet" : "border-line bg-white",

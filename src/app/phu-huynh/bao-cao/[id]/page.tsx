@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AppHeader } from "@/components/app-header";
 import { RichText } from "@/components/chat/rich-text";
 import { LevelBar, NextSteps, SkillMap } from "@/components/learn/skill-map";
+import { HomeworkStatus } from "@/components/learn/homework-status";
 import { SubjectTabs } from "@/components/learn/subject-tabs";
 import { WorksheetBuilder } from "@/components/learn/worksheet-builder";
 import { Card, Notice } from "@/components/ui/card";
@@ -15,6 +16,7 @@ import {
   type Book,
   errorText,
   type HomeworkIn,
+  type HomeworkSummary,
   LEVEL_STYLE,
   type Progress,
   type Report,
@@ -323,6 +325,21 @@ function AssignHomework({
   const [busy, setBusy] = useState(false);
   const [book, setBook] = useState<Book | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
+  const [given, setGiven] = useState<HomeworkSummary[]>([]);
+
+  useEffect(() => {
+    api.childHomework(profileId).then((l) => setGiven(l.filter((h) => h.created_by === "parent")), () => {});
+  }, [profileId]);
+
+  async function remove(hw: HomeworkSummary) {
+    if (!window.confirm(`Xoá phiếu «${hw.title}»? ${name} sẽ không thấy bài này nữa.`)) return;
+    try {
+      await api.deleteChildHomework(profileId, hw.id);
+      setGiven((g) => g.filter((h) => h.id !== hw.id));
+    } catch (err) {
+      setMsg({ tone: "bad", text: errorText(err) });
+    }
+  }
 
   useEffect(() => {
     if (focus) document.getElementById("giao-bai")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -341,6 +358,7 @@ function AssignHomework({
     setMsg(null);
     try {
       const hw = await api.assignHomework(profileId, body);
+      setGiven((g) => [hw, ...g]);
       setMsg({ tone: "ok", text: `Đã giao «${hw.title}» (${hw.total} câu). ${name} sẽ thấy bài trong mục Bài tập.` });
     } catch (err) {
       setMsg({ tone: "bad", text: errorText(err) });
@@ -377,6 +395,25 @@ function AssignHomework({
         <Notice tone={msg.tone} className="mt-4">
           {msg.text}
         </Notice>
+      )}
+      {given.length > 0 && (
+        <div className="mt-6">
+          <div className="mb-2 text-xs font-bold tracking-wide text-sub uppercase">Phiếu phụ huynh đã giao</div>
+          <ul className="max-h-[280px] divide-y divide-line overflow-y-auto">
+            {given.map((h) => (
+              <li key={h.id} className="flex items-center gap-3 py-2.5 text-sm">
+                <span className="min-w-0 flex-1 truncate font-semibold">{h.title}</span>
+                <HomeworkStatus status={h.status} />
+                <span className="text-xs text-sub">
+                  {h.done}/{h.total} · {new Date(h.created_at).toLocaleDateString("vi-VN")}
+                </span>
+                <button onClick={() => void remove(h)} className="text-xs font-semibold text-sub hover:text-bad">
+                  Xoá
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </Card>
   );

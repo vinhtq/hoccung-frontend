@@ -49,6 +49,11 @@ export default function HomeworkPage() {
 
   if (!profile) return <div className="min-h-dvh" />;
 
+  // A new question starts at the top (the page stayed where the last one ended).
+  useEffect(() => {
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [current]);
+
   function goNext() {
     if (!hw) return;
     const n = hw.items.length;
