@@ -52,6 +52,8 @@ export function listen(onWords: (words: string) => void, onEnd: (error?: string)
 /** A tutor message as it should sound: no drawing specs, Markdown marks or LaTeX commands. */
 export function speakableText(md: string): string {
   let t = md.replace(/```[\s\S]*?```/g, " ");
+  // Emoji are for the eyes: a voice would read ⭐ as "ngôi sao".
+  t = t.replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u{FE0E}\u{FE0F}\u{200D}\u{20E3}\u{E0020}-\u{E007F}]/gu, "");
   t = t.replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, "$1 phần $2");
   t = t.replace(/\\sqrt\{([^{}]*)\}/g, "căn bậc hai của $1");
   const words: [string, string][] = [
