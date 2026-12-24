@@ -16,7 +16,9 @@ import {
   type Book,
   errorText,
   type HomeworkIn,
+  type ChildLeague,
   type HomeworkSummary,
+  type Interest,
   LEVEL_STYLE,
   type Progress,
   type Report,
@@ -278,6 +280,10 @@ export default function ChildReportPage() {
               counts={report.homework}
             />
 
+            <ChildInterests profileId={id} name={child?.display_name ?? "con"} />
+
+            <ChildLeagueCard profileId={id} name={child?.display_name ?? "con"} />
+
             <TutorNotes profileId={id} name={child?.display_name ?? "con"} />
 
             {progress && (
@@ -326,6 +332,7 @@ function AssignHomework({
   const [book, setBook] = useState<Book | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [given, setGiven] = useState<HomeworkSummary[]>([]);
+  const [challenge, setChallenge] = useState("");
 
   useEffect(() => {
     api.childHomework(profileId).then((l) => setGiven(l.filter((h) => h.created_by === "parent")), () => {});
@@ -357,9 +364,15 @@ function AssignHomework({
     setBusy(true);
     setMsg(null);
     try {
-      const hw = await api.assignHomework(profileId, body);
+      const hw = await api.assignHomework(profileId, { ...body, challenge: challenge.trim() || null });
       setGiven((g) => [hw, ...g]);
-      setMsg({ tone: "ok", text: `Đã giao «${hw.title}» (${hw.total} câu). ${name} sẽ thấy bài trong mục Bài tập.` });
+      setChallenge("");
+      setMsg({
+        tone: "ok",
+        text: `Đã giao «${hw.title}» (${hw.total} câu). ${name} sẽ thấy bài trong mục Bài tập.${
+          hw.challenge ? " Khi con làm xong, bạn sẽ thấy thông báo ở trang phụ huynh." : ""
+        }`,
+      });
     } catch (err) {
       setMsg({ tone: "bad", text: errorText(err) });
     } finally {
@@ -381,6 +394,19 @@ function AssignHomework({
         Chọn một chương, một vài bài, hoặc để Học cùng tự chọn theo tiến độ của con. Câu hỏi không lặp lại câu con đã
         làm; đáp án chỉ hiện khi con làm đúng.
       </p>
+      <label className="mb-4 block rounded-2xl bg-amber-50 p-4 ring-1 ring-amber-200">
+        <span className="text-sm font-bold text-amber-900">🏆 Thử thách của bố mẹ (không bắt buộc)</span>
+        <span className="mt-0.5 block text-xs text-amber-900/80">
+          Phần thưởng khi con làm xong phiếu này, ví dụ «Cuối tuần đi công viên». Con thấy trên phiếu; xong là con được
+          thêm 3 ⭐ và bạn nhận thông báo.
+        </span>
+        <input
+          value={challenge}
+          onChange={(e) => setChallenge(e.target.value.slice(0, 120))}
+          placeholder="Phần thưởng cho con…"
+          className="mt-2 h-10 w-full rounded-xl border border-amber-200 bg-white px-3 text-sm"
+        />
+      </label>
       <WorksheetBuilder
         subject={subject}
         book={book}
@@ -402,7 +428,15 @@ function AssignHomework({
           <ul className="max-h-[280px] divide-y divide-line overflow-y-auto">
             {given.map((h) => (
               <li key={h.id} className="flex items-center gap-3 py-2.5 text-sm">
-                <span className="min-w-0 flex-1 truncate font-semibold">{h.title}</span>
+                <span className="min-w-0 flex-1 truncate font-semibold">
+                  {h.title}
+                  {h.challenge && (
+                    <span className="ml-2 text-xs font-bold text-amber-700">
+                      🏆 {h.challenge}
+                      {h.challenge_done ? " · con đã hoàn thành!" : ""}
+                    </span>
+                  )}
+                </span>
                 <HomeworkStatus status={h.status} />
                 <span className="text-xs text-sub">
                   {h.done}/{h.total} · {new Date(h.created_at).toLocaleDateString("vi-VN")}
@@ -415,6 +449,121 @@ function AssignHomework({
           </ul>
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Giải đấu tuần: off until a parent turns it on; the child then shows only as a made-up nickname. */
+function ChildLeagueCard({ profileId, name }: { profileId: string; name: string }) {
+  const [league, setLeague] = useState<ChildLeague | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.childLeague(profileId).then(setLeague, () => {});
+  }, [profileId]);
+  if (!league) return null;
+  async function set(on: boolean, newNick = false) {
+    setBusy(true);
+    try {
+      setLeague(await api.setChildLeague(profileId, on, newNick));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card className="mt-6 p-6">
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="min-w-[260px] flex-1">
+          <h2 className="font-extrabold">🏆 Giải đấu tuần</h2>
+          <p className="mt-1 text-sm text-sub">
+            {name} thi điểm luyện tập hằng tuần với các bạn cùng lớp. Các bạn khác chỉ thấy một biệt danh tự đặt (ví dụ
+            «Cáo Xanh 27»), không thấy tên thật, trường hay ảnh, và không nhắn tin được cho nhau. Chỉ tính câu đúng
+            ngay lần đầu, có giới hạn điểm mỗi ngày. Bạn tắt được bất cứ lúc nào.
+          </p>
+          {league.on && (
+            <p className="mt-2 text-sm">
+              Biệt danh: <b>{league.emoji} {league.name}</b> · hạng {league.tier.emoji} {league.tier.name} · tuần này{" "}
+              <b>{league.points ?? 0} điểm</b>
+              {league.last && ` · tuần trước hạng ${league.last.rank}/${league.last.size}`}
+            </p>
+          )}
+        </div>
+        <div className="flex gap-2">
+          {league.on && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void set(true, true)}
+              className="rounded-full px-3 py-2 text-sm font-semibold text-violet hover:bg-violet-50"
+            >
+              Đổi biệt danh
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void set(!league.on)}
+            className={
+              league.on
+                ? "rounded-full bg-white px-4 py-2 text-sm font-bold ring-1 ring-line hover:bg-bad-bg"
+                : "bg-brand rounded-full px-4 py-2 text-sm font-bold text-white"
+            }
+          >
+            {league.on ? "Tắt giải đấu" : "Cho con tham gia"}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** What the child likes: the tutor sets examples and word problems in that world. */
+function ChildInterests({ profileId, name }: { profileId: string; name: string }) {
+  const [all, setAll] = useState<Interest[]>([]);
+  const [mine, setMine] = useState<string[]>([]);
+  const [max, setMax] = useState(5);
+  useEffect(() => {
+    api.childInterests(profileId).then(
+      (r) => {
+        setAll(r.all);
+        setMine(r.mine.map((i) => i.id));
+        setMax(r.max);
+      },
+      () => {},
+    );
+  }, [profileId]);
+  if (!all.length) return null;
+  async function toggle(i: string) {
+    const next = mine.includes(i) ? mine.filter((x) => x !== i) : mine.length < max ? [...mine, i] : mine;
+    setMine(next);
+    const r = await api.setChildInterests(profileId, next);
+    setMine(r.mine.map((x) => x.id));
+  }
+  return (
+    <Card className="mt-6 p-6">
+      <h2 className="font-extrabold">Sở thích của {name}</h2>
+      <p className="mt-1 text-sm text-sub">
+        Học cùng dùng sở thích của con để đặt ví dụ và bài toán gần gũi hơn (chọn tối đa {max}).
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {all.map((i) => {
+          const on = mine.includes(i.id);
+          return (
+            <button
+              key={i.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => void toggle(i.id)}
+              className={
+                on
+                  ? "rounded-full bg-violet px-3 py-1.5 text-sm font-bold text-white"
+                  : "rounded-full bg-white px-3 py-1.5 text-sm font-bold ring-1 ring-line hover:bg-violet-50"
+              }
+            >
+              {i.emoji} {i.name}
+            </button>
+          );
+        })}
+      </div>
     </Card>
   );
 }

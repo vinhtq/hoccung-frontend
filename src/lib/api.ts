@@ -177,6 +177,8 @@ export type AttemptResult =
       mastery: Mastery;
       solution?: Solution;
       reward?: Reward | null;
+      /** this answer finished a parent's challenge set */
+      challenge_done?: { challenge: string; title: string; reward: Reward | null } | null;
     };
 
 export type HomeworkSummary = {
@@ -190,6 +192,9 @@ export type HomeworkSummary = {
   done: number;
   solved: number;
   status: "open" | "overdue" | "done";
+  /** a parent's challenge: what the learner gets for finishing */
+  challenge?: string | null;
+  challenge_done?: boolean;
 };
 
 export type HomeworkDetail = HomeworkSummary & { items: Item[] };
@@ -326,6 +331,8 @@ export type HomeworkIn = {
   difficulty?: HomeworkDifficulty;
   due_in_days?: number;
   title?: string | null;
+  /** parents only: the reward for finishing ("Cuối tuần đi công viên") */
+  challenge?: string | null;
 };
 
 export type StreamEvent =
@@ -335,6 +342,122 @@ export type StreamEvent =
   | ({ type: "reward" } & Reward)
   | { type: "done"; message_id: string; budget: Budget }
   | { type: "error"; code: string };
+
+// Games (backend app/learning/fun.py)
+export type Quest = { id: "correct" | "chat" | "game"; emoji: string; title: string; progress: number; goal: number; done: boolean };
+export type Interest = { id: string; emoji: string; name: string };
+export type Exam = { name: string; date: string; days: number; approx: boolean };
+export type FunToday = {
+  fun: boolean;
+  day: string;
+  quests: Quest[];
+  quests_bonus: { stars: number; ready: boolean; claimed: boolean };
+  streak: number;
+  chest: {
+    week: string;
+    need: number;
+    have: number;
+    days: { day: string; active: boolean }[];
+    stars: number;
+    ready: boolean;
+    claimed: boolean;
+  };
+  best: Record<string, number>;
+  exam: Exam | null;
+  interests: Interest[];
+};
+export type Boss = { emoji: string; name: string; won: boolean };
+export type Stage = {
+  code: string;
+  n: number;
+  name: string;
+  island: string;
+  skills: { code: string; name: string; level: Level }[];
+  strong: number;
+  started: number;
+  total: number;
+  percent: number;
+  boss: Boss;
+  status: "done" | "current" | "open" | "upcoming";
+};
+export type FunMap = { subject: Subject; fun: boolean; grade: number; stages: Stage[]; exam: Exam | null };
+export type BossRun = {
+  run: string;
+  boss: Boss & { hp: number; lives: number; stars: number };
+  stage: { code: string; name: string };
+  items: Item[];
+};
+export type SpeedRun = { run: string; seconds: number; best: number; items: Item[] };
+export type RunResult =
+  | { kind: "speed"; score: number; best: number; new_best: boolean; reward: Reward | null }
+  | { kind: "boss"; won: boolean; hits: number; hp: number; reward: Reward | null };
+export type CardPair = { front: string; back: string; grade?: number };
+export type MiniGame = "word_match" | "flip_cards" | "math_race" | "formula_cards";
+export type ChallengeNotice = {
+  id: string;
+  profile_id: string;
+  name: string;
+  title: string;
+  challenge: string;
+  done_at: string;
+};
+
+// Giải đấu tuần (backend app/learning/league.py): only nicknames, a parent turns it on.
+export type Tier = { n: number; code: string; emoji: string; name: string };
+export type LeagueResult = {
+  week: string;
+  rank: number;
+  size: number;
+  points: number;
+  tier_before: Tier;
+  tier_after: Tier;
+  stars: number;
+  mode: "rank" | "self";
+};
+export type League = {
+  on: boolean;
+  fun: boolean;
+  grade: number;
+  week: string;
+  starts_at: string;
+  closes_at: string;
+  closed: boolean;
+  rules: {
+    daily_cap: number;
+    group_size: number;
+    prizes: Record<string, number>;
+    close_hour: number;
+    min_real: number;
+    beat_stars: number;
+    promote_days: number;
+  };
+  tiers: Tier[];
+  bracket?: string;
+  small?: boolean;
+  real?: number;
+  last_week_points?: number | null;
+  me?: {
+    name: string;
+    emoji: string;
+    tier: Tier;
+    rank: number;
+    points: number;
+    days: number;
+    size: number;
+    top_percent: number;
+  };
+  board?: {
+    rank: number;
+    name: string;
+    emoji: string;
+    tier: string;
+    points: number;
+    me: boolean;
+    kind: "real" | "bot" | "past";
+  }[];
+  last?: LeagueResult | null;
+};
+export type ChildLeague = { on: boolean; name: string; emoji: string; tier: Tier; points?: number; last?: LeagueResult | null };
 
 export class ApiError extends Error {
   constructor(
@@ -497,6 +620,37 @@ export const api = {
     request<{ ok: boolean }>(`/parent/profiles/${profileId}/homework/${id}`, { method: "DELETE" }),
   assignHomework: (profileId: string, body: HomeworkIn) =>
     post<HomeworkSummary & { profile_id: string }>(`/parent/profiles/${profileId}/homework`, body),
+  league: () => request<League>("/league"),
+  leagueSeen: (week: string) => post<{ ok: boolean }>("/league/seen", { week }),
+  childLeague: (profileId: string) => request<ChildLeague>(`/parent/profiles/${profileId}/league`),
+  setChildLeague: (profileId: string, on: boolean, newNick = false) =>
+    request<ChildLeague>(`/parent/profiles/${profileId}/league`, {
+      method: "PUT",
+      body: JSON.stringify({ on, new_nick: newNick }),
+    }),
+  // games
+  funToday: () => request<FunToday>("/fun/today"),
+  funClaim: (what: "quests" | "chest") => post<{ reward: Reward; today: FunToday }>("/fun/claim", { what }),
+  funMap: (subject: Subject) => request<FunMap>(`/fun/map?subject=${subject}`),
+  startBoss: (subject: Subject, stage: string) => post<BossRun>("/fun/boss", { subject, stage }),
+  startSpeed: (subject: Subject) => post<SpeedRun>("/fun/speed", { subject }),
+  finishRun: (run: string) => post<RunResult>(`/fun/runs/${run}/finish`),
+  played: (game: MiniGame, score: number) =>
+    post<{ new_best: boolean; best: number; reward: Reward | null }>("/fun/played", { game, score }),
+  cards: (kind: "words" | "formulas", subject: Subject = "math", n = 8) =>
+    request<{ kind: string; topic?: string; pairs: CardPair[] }>(`/fun/cards?kind=${kind}&subject=${subject}&n=${n}`),
+  interests: () => request<{ all: Interest[]; mine: Interest[]; max: number }>("/fun/interests"),
+  setInterests: (ids: string[]) =>
+    request<{ mine: Interest[] }>("/fun/interests", { method: "PUT", body: JSON.stringify({ interests: ids }) }),
+  childInterests: (profileId: string) =>
+    request<{ all: Interest[]; mine: Interest[]; max: number }>(`/parent/profiles/${profileId}/interests`),
+  setChildInterests: (profileId: string, ids: string[]) =>
+    request<{ mine: Interest[] }>(`/parent/profiles/${profileId}/interests`, {
+      method: "PUT",
+      body: JSON.stringify({ interests: ids }),
+    }),
+  challenges: () => request<ChallengeNotice[]>("/parent/challenges"),
+  challengeSeen: (id: string) => post<{ ok: boolean }>(`/parent/challenges/${id}/seen`),
   adminOverview: () =>
     request<{
       families: number;

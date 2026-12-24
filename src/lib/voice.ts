@@ -85,9 +85,18 @@ export function onSpeakingChange(l: () => void) {
   return () => void listeners.delete(l);
 }
 
+let audio: HTMLAudioElement | null = null;
+let loading: AbortController | null = null;
+
 export function stopSpeaking() {
-  if (typeof window === "undefined" || !window.speechSynthesis) return;
-  window.speechSynthesis.cancel();
+  if (typeof window === "undefined") return;
+  loading?.abort();
+  loading = null;
+  if (audio) {
+    audio.pause();
+    audio = null;
+  }
+  window.speechSynthesis?.cancel();
   speakingId = null;
   changed();
 }
@@ -150,9 +159,39 @@ function bestVoice(lang: "vi" | "en"): SpeechSynthesisVoice | undefined {
   return mine.sort((a, b) => rank(a) - rank(b))[0];
 }
 
-/** Reads a message aloud; reading the same message again stops it. */
+// Server voice (POST /v1/speech): the young "marin" voice chosen for the app, the same voice for
+// the whole message, English read by a native speaker. Audio already fetched is kept for the page.
+const serverAudio = new Map<string, string>();
+const SILENCE =
+  "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+let serverOff = false; // the daily server reads are used up: the device voice until the page reloads
+
+async function fetchVoice(parts: ["vi" | "en", string][], signal: AbortSignal): Promise<string | null> {
+  const key = JSON.stringify(parts);
+  const hit = serverAudio.get(key);
+  if (hit) return hit;
+  if (serverOff) return null;
+  try {
+    const res = await fetch("/api/v1/speech", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parts: parts.map(([lang, text]) => ({ lang, text })) }),
+      credentials: "same-origin",
+      signal,
+    });
+    if (res.status === 429) serverOff = true;
+    if (!res.ok) return null;
+    const url = URL.createObjectURL(await res.blob());
+    serverAudio.set(key, url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads a message aloud; reading the same message again stops it. The server voice first; the
+ * browser's own voice when it is not available. */
 export function toggleSpeak(id: string, text: string) {
-  if (!window.speechSynthesis) return;
   const again = speakingId === id;
   stopSpeaking();
   if (again) return;
@@ -160,6 +199,42 @@ export function toggleSpeak(id: string, text: string) {
   if (!parts.length) return;
   speakingId = id;
   changed();
+  const ctrl = new AbortController();
+  loading = ctrl;
+  // Made and started inside the tap: Safari only lets an element that a tap started play sound.
+  const a = new Audio(SILENCE);
+  audio = a;
+  a.play().catch(() => {});
+  const fallBack = () => {
+    if (audio !== a) return;
+    audio = null;
+    deviceSpeak(id, parts);
+  };
+  void fetchVoice(parts, ctrl.signal).then((url) => {
+    if (ctrl.signal.aborted || speakingId !== id || audio !== a) return;
+    loading = null;
+    if (!url) return fallBack();
+    a.onended = () => {
+      if (audio === a) audio = null;
+      if (speakingId === id) {
+        speakingId = null;
+        changed();
+      }
+    };
+    a.onerror = fallBack;
+    a.src = url;
+    a.play().catch(fallBack);
+  });
+}
+
+function deviceSpeak(id: string, parts: ["vi" | "en", string][]) {
+  if (!window.speechSynthesis) {
+    if (speakingId === id) {
+      speakingId = null;
+      changed();
+    }
+    return;
+  }
   parts.forEach(([lang, part], n) => {
     const u = new SpeechSynthesisUtterance(part);
     u.lang = lang === "en" ? "en-US" : "vi-VN";

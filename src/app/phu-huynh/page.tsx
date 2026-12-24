@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AppHeader } from "@/components/app-header";
 import { Button } from "@/components/ui/button";
 import { Card, Input, Label, Notice } from "@/components/ui/card";
-import { api, BOOK_SERIES, type BookSeries, errorText, type Profile } from "@/lib/api";
+import { api, type BookSeries, type ChallengeNotice, errorText, type Profile } from "@/lib/api";
 import { useMe } from "@/lib/use-me";
 
 const AVATAR_BG = ["#F3E8FF", "#E0F2FE", "#DCFCE7", "#FEF3C7", "#FFE4E6", "#EDE9FE"];
@@ -50,6 +50,8 @@ export default function ParentHome() {
               : "Dùng thử đã kết thúc. Chọn gói để các con luyện tập tiếp."}
           </Notice>
         )}
+
+        <ChallengeNotices />
 
         <h1 className="text-[28px] font-extrabold">Ai đang học?</h1>
         <p className="mt-1 text-sub">Chọn hồ sơ để vào học trên máy này.</p>
@@ -125,7 +127,8 @@ function ProfileForm({
   const [name, setName] = useState(existing?.display_name ?? "");
   const [year, setYear] = useState(existing ? String(existing.birth_year) : "");
   const [grade, setGrade] = useState(existing?.grade ? String(existing.grade) : "");
-  const [series, setSeries] = useState<BookSeries>(existing?.book_series ?? "kntt");
+  // One textbook series for everyone (Kết nối tri thức, the most used); no longer asked (23/12/2026).
+  const series: BookSeries = "kntt";
   const [fun, setFun] = useState(existing?.fun_effects ?? true);
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -210,22 +213,6 @@ function ProfileForm({
               </select>
             </div>
           </div>
-          <div>
-            <Label htmlFor="series">Bộ sách Toán ở trường</Label>
-            <select
-              id="series"
-              className="h-11 w-full rounded-xl border border-line bg-white px-3 text-[15px]"
-              value={series}
-              onChange={(e) => setSeries(e.target.value as BookSeries)}
-            >
-              {BOOK_SERIES.map((b) => (
-                <option key={b.code} value={b.code}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-sub">Học cùng gợi ý bài theo đúng thứ tự của bộ sách này.</p>
-          </div>
           {existing && (
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3">
               <input
@@ -278,6 +265,40 @@ function ProfileForm({
           )}
         </form>
       </Card>
+    </div>
+  );
+}
+
+/** Challenges the children finished (a parent's reward on a homework set): shown until dismissed. */
+function ChallengeNotices() {
+  const [list, setList] = useState<ChallengeNotice[]>([]);
+  useEffect(() => {
+    api.challenges().then(setList, () => {});
+  }, []);
+  if (!list.length) return null;
+  return (
+    <div className="mb-6 space-y-2">
+      {list.map((c) => (
+        <div key={c.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200">
+          <span className="text-2xl" aria-hidden>
+            🏆
+          </span>
+          <div className="min-w-0 flex-1 text-sm">
+            <b>{c.name}</b> đã làm xong «{c.title}». Phần thưởng đã hứa: <b>{c.challenge}</b>
+            <span className="text-sub"> · {new Date(c.done_at).toLocaleString("vi-VN")}</span>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={async () => {
+              await api.challengeSeen(c.id);
+              setList((l) => l.filter((x) => x.id !== c.id));
+            }}
+          >
+            Đã biết
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }

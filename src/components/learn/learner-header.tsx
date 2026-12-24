@@ -19,11 +19,13 @@ const TABS = [
 export function LearnerHeader({ profile, children }: { profile: Profile; children?: React.ReactNode }) {
   const router = useRouter();
   const path = usePathname();
+  const fun = profile.fun_effects ?? profile.school_level === "primary";
+  const tabs = [...TABS, { href: "/vui-choi", label: fun ? "Vui chơi 🎈" : "Thử thách" }];
   return (
     <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-white px-5">
       <Logo className="h-8" />
       <nav className="ml-2 flex gap-1">
-        {TABS.map((t) => {
+        {tabs.map((t) => {
           const active = path === t.href || path.startsWith(`${t.href}/`);
           return (
             <Link

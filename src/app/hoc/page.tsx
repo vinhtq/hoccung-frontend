@@ -3,7 +3,7 @@
 import { ChevronDown, Mic, Square, Trash2, Volume2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { RichText, suggestionsOf } from "@/components/chat/rich-text";
+import { goalOf, RichText, suggestionsOf } from "@/components/chat/rich-text";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { Mascot, type Mood, preloadMascot } from "@/components/mascot";
 import { celebrate } from "@/lib/celebrate";
@@ -72,6 +72,25 @@ export default function LearnPage() {
     setCue((c) => c + 1);
   }, []);
   const asleep = mood === "buon-ngu" || mood === "ngu";
+  // Primary learners: the character says a few words (a cheer for a right answer, the streak).
+  const fun = profile ? (profile.fun_effects ?? profile.school_level === "primary") : false;
+  const [say, setSay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!say) return;
+    const t = window.setTimeout(() => setSay(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [say]);
+  useEffect(() => {
+    if (!fun) return;
+    api.funToday().then(
+      (t) => {
+        const left = t.quests.filter((q) => !q.done).length;
+        if (t.streak > 1) setSay(`🔥 ${t.streak} ngày liên tiếp rồi! Cố lên nhé!`);
+        else if (left) setSay(`Hôm nay còn ${left} nhiệm vụ nho nhỏ đó!`);
+      },
+      () => {},
+    );
+  }, [fun]);
 
   useEffect(() => preloadMascot("idle", "chao", "dang-nghi", "dang-noi", "vui-mung"), []);
 
@@ -304,7 +323,10 @@ export default function LearnPage() {
           setBudget(ev.budget);
           // Short answers arrive at once: let him talk for a moment before going quiet.
           const left = talkingSince ? 1500 - (Date.now() - talkingSince) : 0;
-          if (rewarded) act("vui-mung"); // a right answer: he cheers
+          if (rewarded) {
+            act("vui-mung"); // a right answer: he cheers
+            setSay(CHEERS[Math.floor(Math.random() * CHEERS.length)]);
+          }
           else if (left > 0) window.setTimeout(() => setMood((m) => (m === "dang-noi" ? "idle" : m)), left);
           else act("idle");
         } else if (ev.type === "error") {
@@ -414,6 +436,14 @@ export default function LearnPage() {
             <PickSubject learner={profile} onPick={startSubject} today={today} onSuggestion={takeSuggestion} />
           ) : (
             <>
+              <GoalBar
+                goal={currentGoal(messages)}
+                onEnd={
+                  messages.some((m) => m.role === "user") && !sending
+                    ? () => void send(undefined, END_SESSION)
+                    : undefined
+                }
+              />
               <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
                 <div className="mx-auto max-w-[760px] space-y-5">
                   {messages.length === 0 && (
@@ -456,7 +486,17 @@ export default function LearnPage() {
                     </p>
                   )}
                   <form onSubmit={send} className="flex items-end gap-3">
-                    <Mascot mood={mood} cue={cue} className="-my-1 h-[60px] w-[60px] sm:-my-2 sm:h-[88px] sm:w-[88px]" />
+                    <div className="relative shrink-0">
+                      {fun && say && (
+                        <div
+                          role="status"
+                          className="hc-pop absolute bottom-full left-2 z-10 mb-2 w-max max-w-[240px] rounded-2xl rounded-bl-md bg-amber-50 px-3 py-1.5 text-sm font-bold text-amber-800 shadow ring-1 ring-amber-200"
+                        >
+                          {say}
+                        </div>
+                      )}
+                      <Mascot mood={mood} cue={cue} className="-my-1 h-[60px] w-[60px] sm:-my-2 sm:h-[88px] sm:w-[88px]" />
+                    </div>
                     <textarea
                       value={text}
                       onChange={(e) => {
@@ -531,6 +571,8 @@ function TurnMeter({ budget }: { budget: Budget }) {
     </div>
   );
 }
+
+const CHEERS = ["Giỏi quá! 🎉", "Chính xác luôn! ⭐", "Tuyệt vời! 👏", "Bạn làm được rồi! 💪", "Hay lắm! 🌟"];
 
 function MessageBubble({ m }: { m: LiveMessage }) {
   const [reported, setReported] = useState(m.reported_wrong);
@@ -681,6 +723,57 @@ function PickSubject({
 }
 
 const NUDGE_ASKS = ["Gợi ý cho mình một chút", "Mình chưa hiểu đề", "Giải thích cách khác giúp mình"];
+
+const END_SESSION = "Mình muốn dừng ở đây, tổng kết giúp mình nhé.";
+
+/** The latest goal the tutor set in this session (a `goal` block), or null. */
+function currentGoal(messages: LiveMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== "assistant") continue;
+    const g = goalOf(messages[i].content);
+    if (g) return g;
+  }
+  return null;
+}
+
+/** The session goal as a progress bar, and "Dừng và tổng kết" (asks the tutor for a summary). */
+function GoalBar({ goal, onEnd }: { goal: ReturnType<typeof currentGoal>; onEnd?: () => void }) {
+  if (!goal && !onEnd) return null;
+  return (
+    <div className="border-b border-line bg-white px-4 py-2 sm:px-8">
+      <div className="mx-auto flex max-w-[760px] items-center gap-3">
+        {goal ? (
+          <>
+            <span className="text-lg" aria-hidden>
+              🎯
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-bold">{goal.title}</div>
+              <div className="mt-1 flex gap-1" aria-label={`Đã xong ${goal.done}/${goal.steps}`}>
+                {Array.from({ length: goal.steps }, (_, i) => (
+                  <span key={i} className={`h-2 flex-1 rounded-full ${i < goal.done ? "bg-violet" : "bg-violet-100"}`} />
+                ))}
+              </div>
+            </div>
+            <span className="text-xs font-bold text-sub">
+              {goal.done}/{goal.steps}
+            </span>
+          </>
+        ) : (
+          <div className="flex-1" />
+        )}
+        {onEnd && (
+          <button
+            onClick={onEnd}
+            className="rounded-full border border-line px-3 py-1 text-xs font-bold text-sub hover:bg-violet-50"
+          >
+            Dừng và tổng kết
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Shown when the learner has not answered the tutor for a while: help is one tap away. No AI call
  *  until they tap; the tapped words go to the tutor like typed ones. */

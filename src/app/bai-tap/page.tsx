@@ -127,14 +127,17 @@ export default function HomeworkList() {
     if (selected) api.homeworkDetail(selected).then(setDetail, (e) => setError(errorText(e)));
   }, [selected]);
 
-  // Topics to pick from: the textbook's chapters, or the subject's skills up to the learner's grade.
+  // Topics to pick from: the textbook's chapters, or the subject's skills of the learner's own grade
+  // (the nearest grade below when the subject has none for it yet).
   useEffect(() => {
     if (!profile || !building) return;
     setBook(null);
     Promise.all([api.book(subject).catch(() => null), api.skills(subject)]).then(([b, sk]) => {
       setBook(b);
-      const grade = b?.grade ?? 12;
-      setSkills(sk.skills.filter((x) => x.grade <= grade));
+      const mine = profile.grade ?? b?.grade ?? 12;
+      const below = sk.skills.map((x) => x.grade).filter((g) => g <= mine);
+      const grade = below.length ? Math.max(...below) : -1;
+      setSkills(sk.skills.filter((x) => x.grade === grade));
     }, (e) => setError(errorText(e)));
   }, [profile, subject, building]);
 
@@ -324,6 +327,15 @@ function DetailPanel({ hw, learner, onDelete }: { hw: HomeworkDetail; learner: P
         Giao bởi: {hw.created_by === "parent" ? "phụ huynh" : hw.created_by === "tutor" ? "Học cùng" : "bạn tự tạo"} ·
         phụ huynh xem được kết quả
       </p>
+      {hw.challenge && (
+        <div className="mt-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm ring-1 ring-amber-200">
+          <div className="font-extrabold text-amber-900">🏆 Thử thách của bố mẹ</div>
+          <div className="mt-0.5">
+            {hw.challenge_done ? "Bạn đã hoàn thành! Phần thưởng: " : "Làm xong phiếu này để nhận: "}
+            <b>{hw.challenge}</b>
+          </div>
+        </div>
+      )}
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
         <div className="rounded-xl bg-bg p-3">
           <dt className="text-xs text-sub">Hạn nộp</dt>

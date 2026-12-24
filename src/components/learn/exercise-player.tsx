@@ -158,6 +158,11 @@ export function ExercisePlayer({
       if (r.solution) setSolution(r.solution);
       setView("result");
       celebrate(r.reward);
+      if (r.challenge_done)
+        setNotice({
+          tone: "warn",
+          text: `🏆 Bạn đã hoàn thành thử thách của bố mẹ! Phần thưởng: ${r.challenge_done.challenge}. Bố mẹ đã nhận được thông báo.`,
+        });
       onAnswered?.(r);
     } catch (e) {
       setNotice({ tone: "bad", text: errorText(e) });
