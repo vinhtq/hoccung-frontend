@@ -24,8 +24,12 @@ export type Profile = {
 export type Reward = {
   added: number;
   stars: number;
+  /** stars left to spend in the shop */
+  balance?: number;
   next_sticker_in: number;
   sticker: Sticker | null;
+  /** this reward reached the parent's goal */
+  goal_done?: Goal | null;
   /** Show the effects (confetti, sound, star counter) for this learner. */
   fun: boolean;
 };
@@ -36,6 +40,9 @@ export type Album = {
   next_sticker_in: number;
   stars_per_sticker: number;
   stickers: (Sticker & { count: number })[];
+  balance: number;
+  wear: Wear;
+  goal: Goal | null;
 };
 
 export type BookSeries = "kntt" | "ctst" | "cd";
@@ -179,6 +186,8 @@ export type AttemptResult =
       reward?: Reward | null;
       /** this answer finished a parent's challenge set */
       challenge_done?: { challenge: string; title: string; reward: Reward | null } | null;
+      /** the mistake notebook: progress on fixing this topic (from a day after the mistake) */
+      mistake?: { skill: string; name?: string; streak: number; need: number; fixed: boolean } | null;
     };
 
 export type HomeworkSummary = {
@@ -254,6 +263,8 @@ export type Report = {
   })[];
   next_steps: Progress["next_steps"];
   homework: { open: number; overdue: number; done: number };
+  /** the mistake notebook: open topics, ready to redo, fixed in the period */
+  mistakes?: { open: number; ready: number; fixed: number };
   /** Ngữ văn writing in the period (the text stays with the learner) */
   writings?: ReportWriting[];
 };
@@ -365,6 +376,79 @@ export type FunToday = {
   best: Record<string, number>;
   exam: Exam | null;
   interests: Interest[];
+  review: ReviewState;
+  mistakes: { open: number; ready: number };
+  goal: Goal | null;
+  wear: Wear;
+  balance: number;
+  exam_plan: boolean;
+};
+
+// Coming back every day (backend app/learning/habits.py, exam.py).
+export type ReviewState = {
+  due: number;
+  skills: { code: string; name: string; subject: Subject }[];
+  can_start: boolean;
+  done_today: boolean;
+  questions: number;
+  stars: number;
+};
+export type RoundRun = { run: string; items: Item[]; stars?: number; need?: number; minutes?: number; note?: string };
+export type MistakeEntry = {
+  id: string;
+  skill: string;
+  name: string;
+  subject: Subject;
+  times: number;
+  streak: number;
+  need: number;
+  ready: boolean;
+  ready_at: string;
+  fixed_at: string | null;
+  examples: { prompt: string; kind: string; answer: string | null; solution: Solution }[];
+};
+export type MistakeBook = {
+  open: MistakeEntry[];
+  ready: number;
+  fixed: MistakeEntry[];
+  fixed_week: number;
+  need: number;
+  stars: number;
+};
+export type ShopSlot = "hat" | "glasses" | "pet" | "thing" | "bg";
+export type ShopItem = { id: string; slot: ShopSlot; emoji: string; name: string; price: number };
+export type Wear = Partial<Record<ShopSlot, ShopItem>>;
+export type Shop = {
+  fun: boolean;
+  stars: number;
+  balance: number;
+  wear: Wear;
+  slots: ShopSlot[];
+  items: (ShopItem & { owned: boolean; worn: boolean })[];
+};
+export type Goal = { id: string; title: string; target: number; have: number; created_at: string; done_at: string | null };
+export type GoalHistory = { title: string; target: number; done_at: string | null; given_at: string | null };
+export type Reminders = { on: boolean; time: string };
+export type ExamWeek = {
+  n: number;
+  start: string;
+  end: string;
+  current: boolean;
+  kind: "learn" | "mixed" | "final";
+  title: string;
+  skills: { code: string; name: string; level: Level }[];
+  mocks: number;
+};
+export type ExamPlan = {
+  exam: Exam;
+  grade: number;
+  subject: Subject;
+  subjects: Subject[];
+  scope: { grades: number[]; total: number; strong: number; learning: number; weak: number; new: number };
+  skills: { code: string; name: string; grade: number; level: Level }[];
+  weeks: ExamWeek[];
+  mock: { questions: number; minutes: number; stars: number; note: string };
+  mocks: { day: string; score: number; right: number; total: number }[];
 };
 export type Boss = { emoji: string; name: string; won: boolean };
 export type Stage = {
@@ -390,10 +474,15 @@ export type BossRun = {
 export type SpeedRun = { run: string; seconds: number; best: number; items: Item[] };
 export type RunResult =
   | { kind: "speed"; score: number; best: number; new_best: boolean; reward: Reward | null }
-  | { kind: "boss"; won: boolean; hits: number; hp: number; reward: Reward | null };
+  | { kind: "boss"; won: boolean; hits: number; hp: number; reward: Reward | null }
+  | { kind: "review"; hits: number; total: number; reward: Reward | null }
+  | { kind: "mistakes"; hits: number; total: number; fixed: string[]; reward: null }
+  | { kind: "mock"; score: number; right: number; total: number; best: number; reward: Reward | null };
 export type CardPair = { front: string; back: string; grade?: number };
 export type MiniGame = "word_match" | "flip_cards" | "math_race" | "formula_cards";
 export type ChallengeNotice = {
+  /** challenge: a homework set with a parent's challenge; goal: the parent's star goal reached */
+  kind: "challenge" | "goal";
   id: string;
   profile_id: string;
   name: string;
@@ -651,6 +740,35 @@ export const api = {
     }),
   challenges: () => request<ChallengeNotice[]>("/parent/challenges"),
   challengeSeen: (id: string) => post<{ ok: boolean }>(`/parent/challenges/${id}/seen`),
+  // coming back every day
+  review: () => request<ReviewState>("/review"),
+  startReview: () => post<RoundRun>("/review/start"),
+  mistakes: () => request<MistakeBook>("/mistakes"),
+  startMistakes: (mistake?: string) => post<RoundRun>("/mistakes/start", { mistake: mistake ?? null }),
+  childMistakes: (profileId: string) => request<MistakeBook>(`/parent/profiles/${profileId}/mistakes`),
+  shop: () => request<Shop>("/shop"),
+  buy: (item: string) => post<Shop>("/shop/buy", { item }),
+  wear: (slot: ShopSlot, item: string | null) => post<Shop>("/shop/wear", { slot, item }),
+  goal: () => request<{ goal: Goal | null; fun: boolean }>("/goal"),
+  childGoal: (profileId: string) =>
+    request<{ goal: Goal | null; history: GoalHistory[]; min: number; max: number }>(`/parent/profiles/${profileId}/goal`),
+  setChildGoal: (profileId: string, title: string, target: number) =>
+    request<{ goal: Goal | null; history: GoalHistory[] }>(`/parent/profiles/${profileId}/goal`, {
+      method: "PUT",
+      body: JSON.stringify({ title, target }),
+    }),
+  childGoalGiven: (profileId: string) =>
+    post<{ goal: null; history: GoalHistory[] }>(`/parent/profiles/${profileId}/goal/given`),
+  deleteChildGoal: (profileId: string) =>
+    request<{ goal: null; history: GoalHistory[] }>(`/parent/profiles/${profileId}/goal`, { method: "DELETE" }),
+  childReminders: (profileId: string) => request<Reminders>(`/parent/profiles/${profileId}/reminders`),
+  setChildReminders: (profileId: string, on: boolean, time: string) =>
+    request<Reminders>(`/parent/profiles/${profileId}/reminders`, { method: "PUT", body: JSON.stringify({ on, time }) }),
+  examPlan: (subject: Subject) => request<ExamPlan>(`/exam/plan?subject=${subject}`),
+  startMock: (subject: Subject) => post<RoundRun>("/exam/mock", { subject }),
+  weeklyEmail: () => request<{ on: boolean; email: string }>("/me/weekly-email"),
+  setWeeklyEmail: (on: boolean) =>
+    request<{ on: boolean; email: string }>("/me/weekly-email", { method: "PUT", body: JSON.stringify({ on }) }),
   adminOverview: () =>
     request<{
       families: number;

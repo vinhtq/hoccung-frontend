@@ -163,6 +163,18 @@ export function ExercisePlayer({
           tone: "warn",
           text: `🏆 Bạn đã hoàn thành thử thách của bố mẹ! Phần thưởng: ${r.challenge_done.challenge}. Bố mẹ đã nhận được thông báo.`,
         });
+      else if (r.reward?.goal_done)
+        setNotice({
+          tone: "warn",
+          text: `🎉 Bạn đã đủ ${r.reward.goal_done.target} ⭐ cho mục tiêu “${r.reward.goal_done.title}”! Bố mẹ đã nhận được thông báo.`,
+        });
+      else if (r.mistake?.fixed)
+        setNotice({ tone: "warn", text: `📒 Đã sửa xong lỗi sai “${r.mistake.name ?? ""}” trong sổ tay! +⭐` });
+      else if (r.mistake && r.correct)
+        setNotice({
+          tone: "warn",
+          text: `📒 Sổ tay lỗi sai: đúng ${r.mistake.streak}/${r.mistake.need} lần liên tiếp, thêm một lần nữa là xoá được lỗi này!`,
+        });
       onAnswered?.(r);
     } catch (e) {
       setNotice({ tone: "bad", text: errorText(e) });

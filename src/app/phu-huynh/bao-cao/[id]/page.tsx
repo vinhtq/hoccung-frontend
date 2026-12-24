@@ -17,6 +17,9 @@ import {
   errorText,
   type HomeworkIn,
   type ChildLeague,
+  type Goal,
+  type GoalHistory,
+  type Reminders,
   type HomeworkSummary,
   type Interest,
   LEVEL_STYLE,
@@ -107,6 +110,12 @@ export default function ChildReportPage() {
               <p className="mt-1 text-sm text-sub">
                 {report.strengths.length} kỹ năng đã vững · {report.weak.length} kỹ năng cần luyện thêm · hỏi Học cùng{" "}
                 {report.ai_turns} lượt
+                {report.mistakes && (report.mistakes.fixed > 0 || report.mistakes.open > 0) && (
+                  <>
+                    {" "}
+                    · sổ tay lỗi sai: đã sửa {report.mistakes.fixed}, còn {report.mistakes.open} chủ đề
+                  </>
+                )}
               </p>
             </Card>
 
@@ -282,6 +291,10 @@ export default function ChildReportPage() {
 
             <ChildInterests profileId={id} name={child?.display_name ?? "con"} />
 
+            <ChildGoalCard profileId={id} name={child?.display_name ?? "con"} />
+
+            <ChildRemindersCard profileId={id} name={child?.display_name ?? "con"} />
+
             <ChildLeagueCard profileId={id} name={child?.display_name ?? "con"} />
 
             <TutorNotes profileId={id} name={child?.display_name ?? "con"} />
@@ -454,6 +467,193 @@ function AssignHomework({
 }
 
 /** Giải đấu tuần: off until a parent turns it on; the child then shows only as a made-up nickname. */
+function ChildGoalCard({ profileId, name }: { profileId: string; name: string }) {
+  const [goal, setGoal] = useState<Goal | null>(null);
+  const [history, setHistory] = useState<GoalHistory[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [title, setTitle] = useState("");
+  const [target, setTarget] = useState(100);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    api.childGoal(profileId).then((r) => {
+      setGoal(r.goal);
+      setHistory(r.history);
+      setLoaded(true);
+    }, () => {});
+  }, [profileId]);
+  if (!loaded) return null;
+  async function run(fn: () => Promise<{ goal: Goal | null; history: GoalHistory[] }>) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fn();
+      setGoal(r.goal);
+      setHistory(r.history);
+      setEditing(false);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card className="mt-6 p-6">
+      <h2 className="font-extrabold">🎯 Mục tiêu và phần thưởng</h2>
+      <p className="mt-1 text-sm text-sub">
+        Đặt một phần thưởng thật cho {name} khi đủ số sao, ví dụ «Đủ 150 ⭐ → cả nhà đi công viên». Sao được tính từ lúc
+        đặt mục tiêu; khi đủ, bố mẹ nhận thông báo ở trang phụ huynh.
+      </p>
+      {error && (
+        <div className="mt-3">
+          <Notice tone="bad">{error}</Notice>
+        </div>
+      )}
+      {goal && !editing && (
+        <div className="mt-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex-1 font-bold">{goal.title}</div>
+            <div className="text-sm font-extrabold text-amber-700">
+              {goal.have}/{goal.target} ⭐
+            </div>
+          </div>
+          <div className="mt-2 h-3 overflow-hidden rounded-full bg-amber-50">
+            <div className="h-full rounded-full bg-amber-400" style={{ width: `${(100 * goal.have) / goal.target}%` }} />
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {goal.done_at ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void run(() => api.childGoalGiven(profileId))}
+                className="rounded-full bg-violet px-4 py-2 text-sm font-bold text-white"
+              >
+                🎁 Đã trao thưởng
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditing(true)}
+                className="rounded-full px-3 py-2 text-sm font-semibold text-violet hover:bg-violet-50"
+              >
+                Đổi mục tiêu
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void run(() => api.deleteChildGoal(profileId))}
+              className="rounded-full px-3 py-2 text-sm font-semibold text-sub hover:bg-slate-50"
+            >
+              Bỏ mục tiêu
+            </button>
+          </div>
+        </div>
+      )}
+      {(!goal || editing) && (
+        <form
+          className="mt-4 flex flex-wrap items-end gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => api.setChildGoal(profileId, title, target));
+          }}
+        >
+          <label className="min-w-[220px] flex-1 text-sm font-semibold">
+            Phần thưởng
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              maxLength={80}
+              required
+              minLength={2}
+              placeholder="Đi công viên cuối tuần"
+              className="mt-1 w-full rounded-xl px-3 py-2 ring-1 ring-line"
+            />
+          </label>
+          <label className="w-32 text-sm font-semibold">
+            Số sao
+            <input
+              type="number"
+              min={10}
+              max={1000}
+              step={10}
+              value={target}
+              onChange={(e) => setTarget(Number(e.target.value))}
+              className="mt-1 w-full rounded-xl px-3 py-2 ring-1 ring-line"
+            />
+          </label>
+          <button type="submit" disabled={busy} className="rounded-full bg-violet px-4 py-2 text-sm font-bold text-white">
+            Đặt mục tiêu
+          </button>
+        </form>
+      )}
+      {history.length > 0 && (
+        <p className="mt-4 text-xs text-sub">
+          Đã đạt: {history.map((h) => `${h.title} (${h.target} ⭐)`).join(" · ")}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function ChildRemindersCard({ profileId, name }: { profileId: string; name: string }) {
+  const [r, setR] = useState<Reminders | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.childReminders(profileId).then(setR, () => {});
+  }, [profileId]);
+  if (!r) return null;
+  async function save(on: boolean, time: string) {
+    setBusy(true);
+    try {
+      setR(await api.setChildReminders(profileId, on, time));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card className="mt-6 p-6">
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="min-w-[260px] flex-1">
+          <h2 className="font-extrabold">🔔 Nhắc học trên iPad</h2>
+          <p className="mt-1 text-sm text-sub">
+            Ứng dụng Học cùng trên iPad nhắc {name} ôn bài mỗi ngày một lần, chỉ trong khung 16:00–20:30 và không nhắc
+            nếu hôm đó con đã học. Lần đầu iPad sẽ hỏi quyền gửi thông báo.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {r.on && (
+            <select
+              value={r.time}
+              disabled={busy}
+              onChange={(e) => void save(true, e.target.value)}
+              className="rounded-xl px-3 py-2 text-sm ring-1 ring-line"
+              aria-label="Giờ nhắc"
+            >
+              {["16:00", "16:30", "17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30"].map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void save(!r.on, r.time)}
+            className={
+              r.on
+                ? "rounded-full bg-white px-4 py-2 text-sm font-bold ring-1 ring-line hover:bg-bad-bg"
+                : "rounded-full bg-violet px-4 py-2 text-sm font-bold text-white"
+            }
+          >
+            {r.on ? "Tắt nhắc nhở" : "Bật nhắc nhở"}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 function ChildLeagueCard({ profileId, name }: { profileId: string; name: string }) {
   const [league, setLeague] = useState<ChildLeague | null>(null);
   const [busy, setBusy] = useState(false);

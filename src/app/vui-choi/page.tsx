@@ -11,6 +11,7 @@ import {
   SpeedRound,
   WordMatch,
 } from "@/components/fun/games";
+import { GoalBar, HabitCards, RoundPlayer } from "@/components/fun/habits";
 import { LeaguePanel } from "@/components/fun/league";
 import { LearnerHeader } from "@/components/learn/learner-header";
 import { SubjectTabs, usePracticeSubject } from "@/components/learn/subject-tabs";
@@ -37,7 +38,8 @@ type Playing =
   | { game: "math_race" }
   | { game: "word_match"; kind: "words" | "formulas" | "sums" }
   | { game: "flip_cards"; kind: "words" | "formulas" | "sums" }
-  | { game: "formula_cards" };
+  | { game: "formula_cards" }
+  | { game: "review" };
 
 const SPEED_SUBJECTS: Subject[] = ["math", "physics", "chemistry", "english"];
 const FORMULA_SUBJECTS: Subject[] = ["math", "physics", "chemistry"];
@@ -123,12 +125,31 @@ export default function GamesPage() {
                   <FlipCards kind={playing.kind} subject={subject} grade={grade} onEnd={onEnd} />
                 )}
                 {playing.game === "formula_cards" && <FormulaCards subject={subject} grade={grade} onEnd={onEnd} />}
+                {playing.game === "review" && (
+                  <RoundPlayer start={api.startReview} title="🧠 Ôn 5 phút" fun={fun} onEnd={onEnd} />
+                )}
               </div>
             )}
           </div>
         ) : (
           <>
             <h1 className="text-[26px] font-extrabold">{fun ? "Vui học mỗi ngày 🎈" : "Thử thách và tiến độ"}</h1>
+            {today && (
+              <HabitCards
+                review={today.review}
+                mistakes={today.mistakes}
+                wear={today.wear}
+                balance={today.balance}
+                examPlan={today.exam_plan}
+                fun={fun}
+                onReview={() => setPlaying({ game: "review" })}
+              />
+            )}
+            {today?.goal && (
+              <div className="mt-4">
+                <GoalBar goal={today.goal} fun={fun} />
+              </div>
+            )}
             {today && <TodayPanel today={today} fun={fun} onChange={setToday} />}
             <LeaguePanel />
 

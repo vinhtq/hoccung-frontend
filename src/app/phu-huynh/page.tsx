@@ -52,6 +52,7 @@ export default function ParentHome() {
         )}
 
         <ChallengeNotices />
+        <WeeklyEmail />
 
         <h1 className="text-[28px] font-extrabold">Ai đang học?</h1>
         <p className="mt-1 text-sub">Chọn hồ sơ để vào học trên máy này.</p>
@@ -270,6 +271,31 @@ function ProfileForm({
 }
 
 /** Challenges the children finished (a parent's reward on a homework set): shown until dismissed. */
+function WeeklyEmail() {
+  const [state, setState] = useState<{ on: boolean; email: string } | null>(null);
+  useEffect(() => {
+    api.weeklyEmail().then(setState, () => {});
+  }, []);
+  if (!state) return null;
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm ring-1 ring-line">
+      <span aria-hidden>✉️</span>
+      <span className="flex-1">
+        {state.on
+          ? `Mỗi tối Chủ nhật, Học cùng gửi tóm tắt tuần học của con đến ${state.email}.`
+          : "Email tóm tắt tuần học của con đang tắt."}
+      </span>
+      <button
+        type="button"
+        onClick={async () => setState(await api.setWeeklyEmail(!state.on))}
+        className="font-bold text-violet hover:underline"
+      >
+        {state.on ? "Tắt email" : "Bật email hằng tuần"}
+      </button>
+    </div>
+  );
+}
+
 function ChallengeNotices() {
   const [list, setList] = useState<ChallengeNotice[]>([]);
   useEffect(() => {
@@ -281,21 +307,30 @@ function ChallengeNotices() {
       {list.map((c) => (
         <div key={c.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 ring-1 ring-amber-200">
           <span className="text-2xl" aria-hidden>
-            🏆
+            {c.kind === "goal" ? "🎯" : "🏆"}
           </span>
           <div className="min-w-0 flex-1 text-sm">
-            <b>{c.name}</b> đã làm xong «{c.title}». Phần thưởng đã hứa: <b>{c.challenge}</b>
+            {c.kind === "goal" ? (
+              <>
+                <b>{c.name}</b> đã đủ sao cho mục tiêu: <b>{c.title}</b> ({c.challenge})
+              </>
+            ) : (
+              <>
+                <b>{c.name}</b> đã làm xong «{c.title}». Phần thưởng đã hứa: <b>{c.challenge}</b>
+              </>
+            )}
             <span className="text-sub"> · {new Date(c.done_at).toLocaleString("vi-VN")}</span>
           </div>
           <Button
             size="sm"
             variant="secondary"
             onClick={async () => {
-              await api.challengeSeen(c.id);
+              if (c.kind === "goal") await api.childGoalGiven(c.profile_id);
+              else await api.challengeSeen(c.id);
               setList((l) => l.filter((x) => x.id !== c.id));
             }}
           >
-            Đã biết
+            {c.kind === "goal" ? "🎁 Đã trao thưởng" : "Đã biết"}
           </Button>
         </div>
       ))}
