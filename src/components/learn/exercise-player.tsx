@@ -440,9 +440,9 @@ function ResultView({
         ? "Chưa đúng, và đã hết lượt thử"
         : "Chưa đúng rồi";
   const due = daysUntil(mastery?.due_at ?? null);
-  // Ngữ văn and Tiếng Anh keys are words, checked against the answer list (not maths, not SymPy).
-  const words = item.subject === "literature" || item.subject === "english";
-  const checked = words ? "Đã đối chiếu đáp án" : "Đã kiểm tra bằng SymPy";
+  // Ngữ văn / Tiếng Việt and Tiếng Anh keys are words: plain text, not the maths font.
+  const words = item.subject === "literature" || item.subject === "english" || item.kind === "text";
+  const checked = "Đã kiểm tra";
   // The grader starts with "Chính xác!" / "Chưa đúng rồi."; the headline already says that.
   const detail = shown.feedback.replace(/^(Chính xác!|Chưa đúng rồi\.)\s*/, "");
 

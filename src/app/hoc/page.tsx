@@ -535,7 +535,7 @@ export default function LearnPage() {
                     </Button>
                   </form>
                   <p className="mt-2 text-center text-[11px] text-sub">
-                    Học cùng là AI và có thể sai. Phép tính được kiểm tra bằng SymPy.
+                    Học cùng là AI và có thể sai. Phép tính được máy kiểm tra lại.
                   </p>
                 </div>
               </div>
@@ -610,7 +610,7 @@ function MessageBubble({ m }: { m: LiveMessage }) {
           {checked.length > 0 && !m.live && (
             <details className="mt-2">
               <summary className="inline-flex cursor-pointer rounded-lg bg-ok-bg px-2 py-1 text-xs font-bold text-ok">
-                ✓ Đã kiểm tra bằng SymPy
+                ✓ Đã kiểm tra
               </summary>
               <ul className="mt-1 space-y-0.5 text-xs text-sub">
                 {checked.map((t, i) => (
